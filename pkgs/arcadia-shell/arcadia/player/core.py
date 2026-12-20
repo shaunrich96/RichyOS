@@ -14,6 +14,7 @@ import sdl2
 from . import libretro as L
 from .audio import Audio
 from .inputs import Inputs
+from .glpath import GLPresenter, set_context_attributes
 from .video import SoftwarePresenter
 
 
@@ -114,6 +115,7 @@ class Player:
                     L.AUDIO_BATCH_CB(self._on_audio_batch), L.POLL_CB(self._on_poll),
                     L.INPUT_CB(self.inputs.state))      # kept alive for the core's lifetime
         self.error = None
+        self._hw_cbs = None
 
     # ---- environment callback -------------------------------------------------------------
     def _cstr(self, key, text):
@@ -191,10 +193,19 @@ class Player:
         return False                                    # unknown commands: unsupported, per the libretro spec
 
     def _env_set_hw(self, data):
-        return False                                    # replaced by the OpenGL path (hardware cores)
+        hw = C.cast(data, C.POINTER(L.HWRender)).contents
+        if hw.context_type not in (L.HW_CONTEXT_OPENGL, L.HW_CONTEXT_OPENGL_CORE,
+                                   L.HW_CONTEXT_OPENGLES2, L.HW_CONTEXT_OPENGLES3):
+            return False                                # Vulkan/D3D cores are not supported
+        self._hw_cbs = (L.HW_GET_FB_CB(lambda: self.video.framebuffer()),
+                        L.HW_PROC_CB(lambda name: sdl2.SDL_GL_GetProcAddress(name)))
+        hw.get_current_framebuffer, hw.get_proc_address = self._hw_cbs
+        self.hw = hw
+        return True
 
     def _env_preferred_hw(self, data):
-        return False
+        C.c_uint.from_address(data).value = L.HW_CONTEXT_OPENGL_CORE
+        return True
 
     # ---- audio / video / input callbacks -------------------------------------------------------
     def _on_video(self, data, width, height, pitch):
@@ -212,7 +223,7 @@ class Player:
             self.error = e
 
     def hw_frame(self, width, height):
-        pass
+        self.video.set_frame(width, height)
 
     def _on_audio(self, left, right):
         pair = (C.c_int16 * 2)(left, right)
@@ -276,6 +287,8 @@ class Player:
         av = self.core.av_info
         self.aspect = av.geometry.aspect_ratio or av.geometry.base_width / max(av.geometry.base_height, 1)
         self._open_window(av)
+        if self.hw and self.hw.context_reset:
+            self.hw.context_reset()
         self.audio = Audio(av.timing.sample_rate)
         self.inputs.open_controllers()
         sram = self._sram_file()
@@ -288,6 +301,9 @@ class Player:
         scale = max(1, 720 // max(av.geometry.base_height, 1))
         w, h = int(av.geometry.base_height * scale * self.aspect), av.geometry.base_height * scale
         flags = sdl2.SDL_WINDOW_RESIZABLE
+        if self.hw:
+            flags |= sdl2.SDL_WINDOW_OPENGL
+            set_context_attributes(self.hw)
         if self.headless:
             flags |= sdl2.SDL_WINDOW_HIDDEN
         elif self.fullscreen:
@@ -298,7 +314,14 @@ class Player:
             raise PlayerError("cannot create a window: " + sdl2.SDL_GetError().decode(), 3)
         if self.fullscreen:
             sdl2.SDL_ShowCursor(0)
-        self.video = SoftwarePresenter(self.window, self.pixel_format)
+        try:
+            if self.hw:
+                self.video = GLPresenter(self.window, self.hw, av.geometry.max_width, av.geometry.max_height,
+                                         vsync=not self.headless)
+            else:
+                self.video = SoftwarePresenter(self.window, self.pixel_format)
+        except RuntimeError as e:
+            raise PlayerError(str(e), 3)
 
     def _handle_events(self):
         event = sdl2.SDL_Event()
@@ -370,6 +393,8 @@ class Player:
             return
         try:
             self._write_sram()
+            if self.hw and self.hw.context_destroy:
+                self.hw.context_destroy()
             self.core.lib.retro_unload_game()
             self.core.lib.retro_deinit()
         finally:
