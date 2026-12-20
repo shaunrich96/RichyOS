@@ -1,0 +1,86 @@
+"""Keyboard + game controller -> RetroPad."""
+import ctypes as C
+import sdl2
+from . import libretro as L
+
+_KEYS = {
+    L.PAD_UP: [sdl2.SDL_SCANCODE_UP], L.PAD_DOWN: [sdl2.SDL_SCANCODE_DOWN],
+    L.PAD_LEFT: [sdl2.SDL_SCANCODE_LEFT], L.PAD_RIGHT: [sdl2.SDL_SCANCODE_RIGHT],
+    L.PAD_B: [sdl2.SDL_SCANCODE_Z], L.PAD_A: [sdl2.SDL_SCANCODE_X],
+    L.PAD_Y: [sdl2.SDL_SCANCODE_A], L.PAD_X: [sdl2.SDL_SCANCODE_S],
+    L.PAD_L: [sdl2.SDL_SCANCODE_Q], L.PAD_R: [sdl2.SDL_SCANCODE_W],
+    L.PAD_L2: [sdl2.SDL_SCANCODE_E], L.PAD_R2: [sdl2.SDL_SCANCODE_R],
+    L.PAD_START: [sdl2.SDL_SCANCODE_RETURN], L.PAD_SELECT: [sdl2.SDL_SCANCODE_RSHIFT, sdl2.SDL_SCANCODE_BACKSPACE],
+}
+# SDL's A/B/X/Y are positional (Xbox layout); RetroPad B is the bottom face button.
+_PAD = {
+    sdl2.SDL_CONTROLLER_BUTTON_A: L.PAD_B, sdl2.SDL_CONTROLLER_BUTTON_B: L.PAD_A,
+    sdl2.SDL_CONTROLLER_BUTTON_X: L.PAD_Y, sdl2.SDL_CONTROLLER_BUTTON_Y: L.PAD_X,
+    sdl2.SDL_CONTROLLER_BUTTON_BACK: L.PAD_SELECT, sdl2.SDL_CONTROLLER_BUTTON_START: L.PAD_START,
+    sdl2.SDL_CONTROLLER_BUTTON_DPAD_UP: L.PAD_UP, sdl2.SDL_CONTROLLER_BUTTON_DPAD_DOWN: L.PAD_DOWN,
+    sdl2.SDL_CONTROLLER_BUTTON_DPAD_LEFT: L.PAD_LEFT, sdl2.SDL_CONTROLLER_BUTTON_DPAD_RIGHT: L.PAD_RIGHT,
+    sdl2.SDL_CONTROLLER_BUTTON_LEFTSHOULDER: L.PAD_L, sdl2.SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: L.PAD_R,
+    sdl2.SDL_CONTROLLER_BUTTON_LEFTSTICK: L.PAD_L3, sdl2.SDL_CONTROLLER_BUTTON_RIGHTSTICK: L.PAD_R3,
+}
+_DEAD, _STICK_DPAD = 4000, 16000
+
+
+class Inputs:
+    def __init__(self):
+        self.pad = [False] * 16
+        self.analog = [0, 0, 0, 0]       # left x/y, right x/y
+        self.override = {}               # used by tests / hotkeys
+        self.controllers = {}
+
+    def press(self, pad_id: int, down: bool):
+        self.override[pad_id] = down
+
+    def open_controllers(self):
+        for i in range(sdl2.SDL_NumJoysticks()):
+            self.add_controller(i)
+
+    def add_controller(self, index: int):
+        if sdl2.SDL_IsGameController(index):
+            c = sdl2.SDL_GameControllerOpen(index)
+            if c:
+                self.controllers[sdl2.SDL_JoystickInstanceID(sdl2.SDL_GameControllerGetJoystick(c))] = c
+
+    def remove_controller(self, instance_id: int):
+        c = self.controllers.pop(instance_id, None)
+        if c:
+            sdl2.SDL_GameControllerClose(c)
+
+    def poll(self):
+        keys = sdl2.SDL_GetKeyboardState(None)
+        pad = [any(keys[s] for s in _KEYS.get(i, ())) for i in range(16)]
+        ax = [0, 0, 0, 0]
+        for c in self.controllers.values():
+            for button, rid in _PAD.items():
+                if sdl2.SDL_GameControllerGetButton(c, button):
+                    pad[rid] = True
+            get = lambda a: sdl2.SDL_GameControllerGetAxis(c, a)
+            for n, axis in enumerate((sdl2.SDL_CONTROLLER_AXIS_LEFTX, sdl2.SDL_CONTROLLER_AXIS_LEFTY,
+                                      sdl2.SDL_CONTROLLER_AXIS_RIGHTX, sdl2.SDL_CONTROLLER_AXIS_RIGHTY)):
+                v = get(axis)
+                if abs(v) > _DEAD:
+                    ax[n] = v
+            pad[L.PAD_L2] |= get(sdl2.SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000
+            pad[L.PAD_R2] |= get(sdl2.SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000
+            pad[L.PAD_LEFT] |= ax[0] < -_STICK_DPAD
+            pad[L.PAD_RIGHT] |= ax[0] > _STICK_DPAD
+            pad[L.PAD_UP] |= ax[1] < -_STICK_DPAD
+            pad[L.PAD_DOWN] |= ax[1] > _STICK_DPAD
+        if not any(ax):        # keyboard drives the left stick too (N64 and friends)
+            ax[0] = 32767 * (pad[L.PAD_RIGHT] - pad[L.PAD_LEFT])
+            ax[1] = 32767 * (pad[L.PAD_DOWN] - pad[L.PAD_UP])
+        self.pad, self.analog = pad, ax
+
+    def state(self, port: int, device: int, index: int, ident: int) -> int:
+        if port != 0:
+            return 0
+        device &= 0xFF
+        if device == L.DEVICE_JOYPAD and 0 <= ident < 16:
+            return int(self.override.get(ident, self.pad[ident]))
+        if device == L.DEVICE_ANALOG and ident in (0, 1) and index in (0, 1):
+            return self.analog[index * 2 + ident]
+        return 0
