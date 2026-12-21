@@ -2,6 +2,7 @@
 import ctypes as C
 import sdl2
 from . import libretro as L
+from ..gamepads import load_mappings
 
 _KEYS = {
     L.PAD_UP: [sdl2.SDL_SCANCODE_UP], L.PAD_DOWN: [sdl2.SDL_SCANCODE_DOWN],
@@ -36,6 +37,7 @@ class Inputs:
         self.override[pad_id] = down
 
     def open_controllers(self):
+        load_mappings()
         for i in range(sdl2.SDL_NumJoysticks()):
             self.add_controller(i)
 

@@ -7,20 +7,22 @@ pkgdesc='enRichOS: XMB dock, built-in libretro emulator player, ROM and Windows 
 arch=(any)
 url='https://example.invalid/enrich-os'
 license=('GPL-3.0-or-later')
-depends=(python python-pysdl2 pyside6 sdl2 libarchive kdialog glib2 qt6-tools
+depends=(python python-pysdl2 python-evdev pyside6 sdl2 libarchive kdialog glib2 qt6-tools
          steam umu-launcher proton-ge-custom-bin
          pcsx2
          libretro-core-info libretro-nestopia libretro-snes9x libretro-genesis-plus-gx
          libretro-mupen64plus-next libretro-beetle-psx libretro-beetle-psx-hw
          libretro-gambatte libretro-mgba ppsspp vita3k-bin)
-optdepends=('kdotool: lists running windows in the XMB')
+optdepends=('kdotool: lists running windows in the XMB'
+            'sdl-gamecontrollerdb: community controller mappings (AUR)'
+            'libnotify: on/off popups for controller mouse')
 
 package() {
   local src="$startdir"
   install -d "$pkgdir/usr/lib/enrich"
   cp -r "$src/enrich" "$pkgdir/usr/lib/enrich/"
   find "$pkgdir/usr/lib/enrich" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
-  for b in enrich-xmb enrich-player enrich-rom enrich-run; do
+  for b in enrich-xmb enrich-player enrich-rom enrich-run enrich-padmouse; do
     install -Dm755 "$src/bin/$b" "$pkgdir/usr/bin/$b"
   done
   for d in enrich-xmb enrich-xmb-toggle enrich-rom enrich-run enrich-run-pick; do
@@ -28,5 +30,8 @@ package() {
   done
   install -Dm644 "$src/data/enrich-xmb-autostart.desktop" "$pkgdir/etc/xdg/autostart/enrich-xmb.desktop"
   install -Dm644 "$src/data/enrich-mime.xml" "$pkgdir/usr/share/mime/packages/enrich.xml"
+  install -Dm644 "$src/data/enrich-padmouse.service" "$pkgdir/usr/lib/systemd/user/enrich-padmouse.service"
+  install -Dm644 "$src/data/71-enrich-input.rules" "$pkgdir/usr/lib/udev/rules.d/71-enrich-input.rules"
+  install -Dm644 "$src/data/enrich-uinput.conf" "$pkgdir/usr/lib/modules-load.d/enrich-uinput.conf"
   install -Dm644 "$src/data/binfmt-enrich-exe.conf" "$pkgdir/usr/lib/binfmt.d/enrich-exe.conf"
 }

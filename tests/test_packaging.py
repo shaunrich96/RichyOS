@@ -82,13 +82,15 @@ def test_enrich_shell_package_contents_and_no_retroarch(tmp_path):
                 "usr/lib/enrich/enrich/xmb/Main.qml", "usr/lib/enrich/enrich/xmb/assets/games.svg",
                 "usr/share/applications/enrich-rom.desktop", "usr/share/applications/enrich-run.desktop",
                 "usr/share/mime/packages/enrich.xml", "usr/lib/binfmt.d/enrich-exe.conf",
-                "etc/xdg/autostart/enrich-xmb.desktop", "usr/share/applications/enrich-xmb.desktop"):
+                "etc/xdg/autostart/enrich-xmb.desktop", "usr/share/applications/enrich-xmb.desktop",
+                "usr/bin/enrich-padmouse", "usr/lib/systemd/user/enrich-padmouse.service",
+                "usr/lib/udev/rules.d/71-enrich-input.rules", "usr/lib/modules-load.d/enrich-uinput.conf"):
         assert (pkg / rel).exists(), rel
     assert not list(pkg.rglob("__pycache__"))
     deps = meta["DEPENDS"].split()
     for d in ("pyside6", "python-pysdl2", "umu-launcher", "libretro-nestopia", "libretro-snes9x",
               "libretro-genesis-plus-gx", "libretro-mupen64plus-next", "libretro-beetle-psx",
-              "libretro-beetle-psx-hw", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog"):
+              "libretro-beetle-psx-hw", "python-evdev", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog"):
         assert d in deps, d
     assert "retroarch" not in deps and not any(d.startswith("retroarch") for d in deps)
     first = (pkg / "usr/bin/enrich-player").read_text().splitlines()[0]
@@ -137,3 +139,16 @@ def test_sessions_and_toggle_shortcut():
 def test_plasma_layout_script_is_valid_js():
     r = subprocess.run(["node", "--check", str(DESKTOP / "data/plasma-layout.js")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_input_rules_grant_uinput_and_8bitdo_access_and_service_runs_the_daemon():
+    rules = (SHELL / "data/71-enrich-input.rules").read_text()
+    assert 'KERNEL=="uinput"' in rules and "uaccess" in rules
+    assert '"2dc8"' in rules and 'hidraw' in rules
+    assert (SHELL / "data/enrich-uinput.conf").read_text().strip() == "uinput"
+    svc = configparser.ConfigParser(interpolation=None, strict=False)
+    svc.optionxform = str
+    svc.read(SHELL / "data/enrich-padmouse.service")
+    assert svc["Service"]["ExecStart"] == "/usr/bin/enrich-padmouse"
+    assert svc["Service"]["Restart"] == "on-failure"
+    assert svc["Install"]["WantedBy"] == "graphical-session.target"
