@@ -1,0 +1,11 @@
+[Default Applications]
+application/x-arcadia-rom-nes=arcadia-rom.desktop
+application/x-arcadia-rom-snes=arcadia-rom.desktop
+application/x-arcadia-rom-genesis=arcadia-rom.desktop
+application/x-arcadia-rom-n64=arcadia-rom.desktop
+application/x-arcadia-rom-ps1=arcadia-rom.desktop
+application/x-arcadia-rom-disc=arcadia-rom.desktop
+application/x-ms-dos-executable=arcadia-run.desktop
+application/vnd.microsoft.portable-executable=arcadia-run.desktop
+application/x-msdownload=arcadia-run.desktop
+application/x-msi=arcadia-run.desktop

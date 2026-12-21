@@ -1,0 +1,7 @@
+#!/usr/bin/python
+import sys
+
+sys.path.insert(0, "/usr/lib/arcadia")
+from arcadia.romlaunch import main  # noqa: E402
+
+sys.exit(main())

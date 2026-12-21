@@ -1,0 +1,22 @@
+[General]
+count=1
+rules=arcadia-xmb
+
+[arcadia-xmb]
+Description=Arcadia XMB overlay
+wmclass=arcadia-xmb
+wmclassmatch=1
+above=true
+aboverule=2
+noborder=true
+noborderrule=2
+skiptaskbar=true
+skiptaskbarrule=2
+skippager=true
+skippagerrule=2
+skipswitcher=true
+skipswitcherrule=2
+maximizehoriz=true
+maximizehorizrule=2
+maximizevert=true
+maximizevertrule=2

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Arcadia Console (experimental)
+Comment=Full-screen XMB in gamescope
+Exec=/usr/bin/arcadia-session console
+TryExec=/usr/bin/gamescope

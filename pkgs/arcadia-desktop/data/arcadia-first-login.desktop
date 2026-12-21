@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Arcadia first-login setup
+Exec=/usr/bin/arcadia-first-login
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=2

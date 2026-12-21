@@ -1,0 +1,30 @@
+# Maintainer: Arcadia OS
+# Desktop integration: sessions, WhiteSur setup, kwin rule, shortcut, wallpaper. Builds from $startdir.
+pkgname=arcadia-desktop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Arcadia OS desktop: Plasma + WhiteSur macOS-style look, XMB dock integration, gaming tweaks'
+arch=(any)
+url='https://example.invalid/arcadia-os'
+license=('GPL-3.0-or-later')
+depends=(arcadia-shell plasma-desktop plasma-workspace kwin sddm gamescope steam qt6-tools
+         pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager plasma-nm bluez
+         whitesur-kde-theme whitesur-icon-theme whitesur-cursor-theme whitesur-gtk-theme
+         xdg-desktop-portal-kde noto-fonts)
+optdepends=('kdotool: shows running windows in the XMB')
+
+package() {
+  local src="$startdir"
+  install -Dm755 "$src/bin/arcadia-session" "$pkgdir/usr/bin/arcadia-session"
+  install -Dm755 "$src/bin/arcadia-first-login" "$pkgdir/usr/bin/arcadia-first-login"
+  install -Dm644 "$src/data/plasma-layout.js" "$pkgdir/usr/lib/arcadia/plasma-layout.js"
+  install -Dm644 "$src/data/arcadia-desktop.desktop" "$pkgdir/usr/share/wayland-sessions/arcadia-desktop.desktop"
+  install -Dm644 "$src/data/arcadia-console.desktop" "$pkgdir/usr/share/wayland-sessions/arcadia-console.desktop"
+  install -Dm644 "$src/data/kwinrulesrc" "$pkgdir/etc/skel/.config/kwinrulesrc"
+  install -Dm644 "$src/data/kglobalshortcutsrc" "$pkgdir/etc/skel/.config/kglobalshortcutsrc"
+  install -Dm644 "$src/data/arcadia-first-login.desktop" "$pkgdir/etc/xdg/autostart/arcadia-first-login.desktop"
+  install -Dm644 "$src/data/arcadia-wave.svg" "$pkgdir/usr/share/backgrounds/arcadia/arcadia-wave.svg"
+  install -Dm644 "$src/data/99-arcadia-gaming.conf" "$pkgdir/usr/lib/sysctl.d/99-arcadia-gaming.conf"
+  install -Dm644 "$src/data/arcadia-logo.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/arcadia-logo.svg"
+  install -Dm644 "$src/data/mimeapps.list" "$pkgdir/etc/xdg/mimeapps.list"
+}

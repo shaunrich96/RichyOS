@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Arcadia session launcher. "console" runs the XMB full-screen inside gamescope (experimental).
+set -euo pipefail
+
+case "${1:-desktop}" in
+  console)
+    export XDG_SESSION_TYPE=wayland
+    exec gamescope -e -f -- /usr/bin/arcadia-xmb --fullscreen
+    ;;
+  desktop)
+    exec /usr/bin/startplasma-wayland
+    ;;
+  *)
+    echo "usage: arcadia-session [desktop|console]" >&2
+    exit 2
+    ;;
+esac
