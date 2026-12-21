@@ -27,4 +27,13 @@ No Arch host, root or real cores in the authoring sandbox: ISO boot, KWin rules,
 3. Own player for 2D + bundled engine for 3D — rejected (two paths).
 
 ## Decisions made by the builder (flag in README)
-Plasma over a custom shell; PySide6/QML for the XMB; stdlib Python for library/launchers; KWin rules + maximized transparent overlay with input mask for the dock; umu-launcher + proton-ge from AUR/multilib; archinstall as installer; package names verified against Arch/AUR pages except `pcsx2` (assumed in extra).
+Plasma over a custom shell; PySide6/QML for the XMB; stdlib Python for library/launchers; KWin rules + maximized transparent overlay with input mask for the dock; umu-launcher + proton-ge from AUR/multilib; archinstall as installer; package names verified against Arch/AUR pages. Correction found during the build: `pcsx2` and `python-pysdl2` are AUR-only, not in extra.
+
+
+## Amendment 1 (2026-12-21, requested by the person)
+- Name is **enRichOS** (internal id `enrich`).
+- More systems: Game Boy, Game Boy Color (gambatte core), Game Boy Advance (mgba core) in our own player; PSP via standalone PPSSPP (extra); PS Vita via Vita3K (AUR, experimental: games must be installed into Vita3K, then launch by title ID).
+- Theme: black with neon-blue (#00e5ff) accents, Orbitron + Exo 2 fonts, black macOS cursor (apple_cursor "macOS"), custom colour scheme on top of WhiteSur.
+- Controller as mouse/keyboard everywhere on the desktop (`enrich-padmouse`: SDL game controller API in, uinput out), stepping aside while a game runs. Overrides the earlier non-goal "gamepad menu navigation".
+- Hardware: `enrich-hardware` meta-package (firmware, Intel/AMD graphics, SOF audio, NetworkManager Wi-Fi, Bluetooth, power management) aimed at the person's Lenovo Slim 7i 14IMH9. NVIDIA proprietary and IPU6 webcam are out of v1.
+- Installer: archinstall plus `enrich-finish-install`.
