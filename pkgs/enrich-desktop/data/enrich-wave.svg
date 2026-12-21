@@ -1,11 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0b1a3a"/><stop offset="0.55" stop-color="#1b2f6e"/><stop offset="1" stop-color="#3a1f5e"/>
-    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="1.1" r="0.9">
+      <stop offset="0" stop-color="#00e5ff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#0a3fff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="bloom" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
   </defs>
-  <rect width="1920" height="1080" fill="url(#bg)"/>
-  <path d="M0 640 C 320 520 640 760 960 640 S 1600 520 1920 660 V1080 H0 Z" fill="#fff" fill-opacity="0.07"/>
-  <path d="M0 720 C 380 620 700 840 1020 720 S 1620 640 1920 760 V1080 H0 Z" fill="#fff" fill-opacity="0.07"/>
-  <path d="M0 800 C 420 720 760 900 1100 800 S 1660 740 1920 840 V1080 H0 Z" fill="#fff" fill-opacity="0.08"/>
+  <rect width="1920" height="1080" fill="#000000"/>
+  <rect width="1920" height="1080" fill="url(#glow)"/>
+  <g fill="none" stroke="#00e5ff" stroke-linecap="round">
+    <g filter="url(#bloom)" stroke-opacity="0.55" stroke-width="5">
+      <path d="M0 700 C 380 600 700 820 1020 700 S 1620 620 1920 740"/>
+      <path d="M0 790 C 420 700 760 880 1100 790 S 1660 730 1920 830"/>
+    </g>
+    <g stroke-opacity="0.9" stroke-width="2">
+      <path d="M0 700 C 380 600 700 820 1020 700 S 1620 620 1920 740"/>
+      <path d="M0 790 C 420 700 760 880 1100 790 S 1660 730 1920 830"/>
+      <path d="M0 880 C 460 800 800 950 1180 880 S 1700 830 1920 920" stroke-opacity="0.5"/>
+    </g>
+  </g>
 </svg>

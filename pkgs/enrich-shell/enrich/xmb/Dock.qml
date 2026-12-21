@@ -45,8 +45,8 @@ Item {
     Rectangle {                              // the glass shelf
         anchors.fill: parent
         radius: 26
-        color: "#59141420"
-        border.color: "#66ffffff"
+        color: "#8c03060d"
+        border.color: "#8000e5ff"
         border.width: 1
         Rectangle {
             anchors { fill: parent; margins: 1 }
@@ -93,16 +93,16 @@ Item {
             }
             Rectangle {                      // "open" indicator dot
                 visible: dock.openIndex === cell.index
-                width: 5; height: 5; radius: 3; color: "#ccffffff"
+                width: 5; height: 5; radius: 3; color: "#00e5ff"
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 5 }
             }
             Rectangle {                      // hover label
                 visible: dock.hovered && cell.s > 1.3
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: 8 }
                 width: label.width + 20; height: 26; radius: 8
-                color: "#d9202028"; border.color: "#44ffffff"
+                color: "#d9050a14"; border.color: "#6600e5ff"
                 Text { id: label; anchors.centerIn: parent; text: cell.modelData.title; color: "white"
-                       font.pixelSize: 13; scale: 1 / Math.max(cell.s, 1) }
+                       font.family: Palette.BODY_FONT; font.pixelSize: 13; scale: 1 / Math.max(cell.s, 1) }
             }
         }
     }

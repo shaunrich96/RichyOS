@@ -17,7 +17,7 @@ Item {
             GradientStop { position: 0.0; color: Qt.lighter(t.tint, 1.28) }
             GradientStop { position: 1.0; color: Qt.darker(t.tint, 1.22) }
         }
-        border.color: "#66ffffff"
+        border.color: "#8000e5ff"
         border.width: 1
         Rectangle {          // soft top highlight
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }

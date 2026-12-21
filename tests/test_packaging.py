@@ -104,11 +104,13 @@ def test_enrich_desktop_package_contents(tmp_path):
                 "etc/skel/.config/kwinrulesrc", "etc/skel/.config/kglobalshortcutsrc",
                 "etc/xdg/autostart/enrich-first-login.desktop", "usr/share/backgrounds/enrich/enrich-wave.svg",
                 "usr/lib/sysctl.d/99-enrich-gaming.conf", "usr/share/icons/hicolor/scalable/apps/enrich-logo.svg",
-                "etc/xdg/mimeapps.list"):
+                "etc/xdg/mimeapps.list", "usr/share/color-schemes/EnrichNeon.colors",
+                "usr/lib/environment.d/90-enrich-cursor.conf", "usr/share/icons/default/index.theme",
+                "etc/skel/.config/kcminputrc"):
         assert (pkg / rel).exists(), rel
     deps = meta["DEPENDS"].split()
     for d in ("enrich-shell", "plasma-desktop", "whitesur-kde-theme", "whitesur-icon-theme", "sddm",
-              "gamescope", "steam", "qt6-tools", "pipewire-pulse"):
+              "gamescope", "steam", "qt6-tools", "pipewire-pulse", "apple_cursor", "ttf-orbitron", "ttf-exo-2"):
         assert d in deps, d
 
 

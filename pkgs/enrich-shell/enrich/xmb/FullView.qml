@@ -28,9 +28,9 @@ Item {
     Column {                                    // clock
         anchors { right: parent.right; top: parent.top; margins: 40 }
         spacing: 2
-        Text { id: clock; anchors.right: parent.right; color: "white"; font.pixelSize: 38; font.weight: Font.Light
+        Text { id: clock; anchors.right: parent.right; color: "white"; font.family: Palette.DISPLAY_FONT; font.pixelSize: 38; font.weight: Font.Light
                text: Qt.formatTime(new Date(), "h:mm AP") }
-        Text { id: date; anchors.right: parent.right; color: "#ccffffff"; font.pixelSize: 15
+        Text { id: date; anchors.right: parent.right; color: "#ccffffff"; font.family: Palette.BODY_FONT; font.pixelSize: 15
                text: Qt.formatDate(new Date(), "dddd, d MMMM") }
         Timer { interval: 1000; running: fv.visible; repeat: true
                 onTriggered: { clock.text = Qt.formatTime(new Date(), "h:mm AP"); date.text = Qt.formatDate(new Date(), "dddd, d MMMM") } }
@@ -55,7 +55,7 @@ Item {
             Text {
                 visible: c.cur
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 10 }
-                text: c.modelData.title; color: "white"; font.pixelSize: 20
+                text: c.modelData.title; color: "white"; font.family: Palette.DISPLAY_FONT; font.pixelSize: 20
             }
             MouseArea { anchors.fill: parent; onClicked: fv.categoryClicked(c.index) }
         }
@@ -65,7 +65,7 @@ Item {
         visible: fv.items.length === 0 && fv.cats.length > 0
         x: fv.anchorX - 40; y: fv.rowY + 120; width: 560
         text: fv.cats.length ? Palette.hintFor(fv.cats[fv.cat].id) : ""
-        wrapMode: Text.WordWrap; color: "#ccffffff"; font.pixelSize: 17
+        wrapMode: Text.WordWrap; color: "#ccffffff"; font.family: Palette.BODY_FONT; font.pixelSize: 17
     }
 
     Repeater {
@@ -91,9 +91,9 @@ Item {
             }
             Column {
                 anchors { left: tile.right; leftMargin: 18; verticalCenter: parent.verticalCenter }
-                Text { text: it.modelData.title; color: "white"; font.pixelSize: it.cur ? 24 : 19
+                Text { text: it.modelData.title; color: "white"; font.family: Palette.BODY_FONT; font.pixelSize: it.cur ? 24 : 19
                        font.weight: it.cur ? Font.Medium : Font.Normal }
-                Text { text: it.modelData.subtitle; color: "#bbffffff"; font.pixelSize: 13; visible: text !== "" }
+                Text { text: it.modelData.subtitle; color: "#bbffffff"; font.family: Palette.BODY_FONT; font.pixelSize: 13; visible: text !== "" }
             }
             MouseArea {
                 anchors.fill: parent; hoverEnabled: true
@@ -105,7 +105,7 @@ Item {
 
     Text {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 }
-        color: "#99ffffff"; font.pixelSize: 13
+        color: "#99ffffff"; font.family: Palette.BODY_FONT; font.pixelSize: 13
         text: "Up / Down  Select        Left / Right  Category        Enter  Launch        Esc  Back to dock"
     }
 }

@@ -9,7 +9,7 @@ url='https://example.invalid/enrich-os'
 license=('GPL-3.0-or-later')
 depends=(enrich-shell plasma-desktop plasma-workspace kwin sddm gamescope steam qt6-tools
          pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager plasma-nm bluez
-         whitesur-kde-theme whitesur-icon-theme whitesur-cursor-theme whitesur-gtk-theme
+         whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor ttf-orbitron ttf-exo-2
          xdg-desktop-portal-kde noto-fonts)
 optdepends=('kdotool: shows running windows in the XMB')
 
@@ -27,4 +27,8 @@ package() {
   install -Dm644 "$src/data/99-enrich-gaming.conf" "$pkgdir/usr/lib/sysctl.d/99-enrich-gaming.conf"
   install -Dm644 "$src/data/enrich-logo.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/enrich-logo.svg"
   install -Dm644 "$src/data/mimeapps.list" "$pkgdir/etc/xdg/mimeapps.list"
+  install -Dm644 "$src/data/EnrichNeon.colors" "$pkgdir/usr/share/color-schemes/EnrichNeon.colors"
+  install -Dm644 "$src/data/90-enrich-cursor.conf" "$pkgdir/usr/lib/environment.d/90-enrich-cursor.conf"
+  install -Dm644 "$src/data/icons-default-index.theme" "$pkgdir/usr/share/icons/default/index.theme"
+  install -Dm644 "$src/data/kcminputrc" "$pkgdir/etc/skel/.config/kcminputrc"
 }

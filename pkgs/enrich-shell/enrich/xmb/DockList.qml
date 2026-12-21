@@ -1,4 +1,5 @@
 import QtQuick
+import "Palette.js" as Palette
 
 // The XMB-style vertical list that pops up above a dock icon (also used by the full view).
 Rectangle {
@@ -15,8 +16,8 @@ Rectangle {
     width: 360
     height: Math.min(Math.max(items.length, 1), 7) * rowH + 16
     radius: 20
-    color: "#e61a1a24"
-    border.color: "#55ffffff"
+    color: "#e6050810"
+    border.color: "#7000e5ff"
     border.width: 1
 
     Text {
@@ -25,7 +26,7 @@ Rectangle {
         text: list.hint
         wrapMode: Text.WordWrap
         color: "#b3ffffff"
-        font.pixelSize: 15
+        font.family: Palette.BODY_FONT; font.pixelSize: 15
         verticalAlignment: Text.AlignVCenter
     }
 
@@ -44,7 +45,7 @@ Rectangle {
             required property var modelData
             width: view.width; height: list.rowH - 4
             radius: 12
-            color: index === list.current ? "#40ffffff" : "transparent"
+            color: index === list.current ? "#3300e5ff" : "transparent"
             border.color: index === list.current ? "#66ffffff" : "transparent"
             Tile {
                 id: tile
@@ -55,9 +56,9 @@ Rectangle {
             Column {
                 anchors { left: tile.right; leftMargin: 12; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                 Text { width: parent.width; text: row.modelData.title; color: "white"; elide: Text.ElideRight
-                       font.pixelSize: 16; font.weight: Font.Medium }
+                       font.family: Palette.BODY_FONT; font.pixelSize: 16; font.weight: Font.Medium }
                 Text { width: parent.width; text: row.modelData.subtitle; color: "#99ffffff"; elide: Text.ElideRight
-                       font.pixelSize: 12; visible: text !== "" }
+                       font.family: Palette.BODY_FONT; font.pixelSize: 12; visible: text !== "" }
             }
             MouseArea {
                 anchors.fill: parent
