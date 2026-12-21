@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=enRichOS XMB
-Exec=enrich-xmb
-OnlyShowIn=KDE;
-X-KDE-autostart-phase=2
-NoDisplay=true

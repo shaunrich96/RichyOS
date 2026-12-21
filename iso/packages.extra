@@ -1,6 +1,6 @@
-# Extra packages for the enRichOS live/install image (the releng profile already has the base system).
-enrich-desktop
-enrich-hardware
+# Extra packages for the RichyOS live/install image (the releng profile already has the base system).
+richy-desktop
+richy-hardware
 archinstall
 sddm
 konsole

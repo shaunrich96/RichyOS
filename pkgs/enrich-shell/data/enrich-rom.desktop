@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Play with enRichOS
-Exec=enrich-rom %f
-Icon=applications-games
-NoDisplay=true
-Categories=Game;Emulator;
-MimeType=application/x-enrich-rom-nes;application/x-enrich-rom-snes;application/x-enrich-rom-genesis;application/x-enrich-rom-n64;application/x-enrich-rom-ps1;application/x-enrich-rom-disc;application/x-enrich-rom-gb;application/x-enrich-rom-gbc;application/x-enrich-rom-gba;application/x-enrich-rom-psp;application/x-enrich-rom-vita;application/x-cd-image;application/x-iso9660-image;

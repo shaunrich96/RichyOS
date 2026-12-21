@@ -1,7 +1,7 @@
 from pathlib import Path
 import pytest
-from enrich import systems
-from enrich.systems import SYSTEMS, detect_system, clean_title
+from richy import systems
+from richy.systems import SYSTEMS, detect_system, clean_title
 
 
 @pytest.mark.parametrize("name,expected", [

@@ -1,5 +1,5 @@
 import pytest
-from enrich.padmouse import PadMouse, PadState, games_running, running_comms
+from richy.padmouse import PadMouse, PadState, games_running, running_comms
 
 
 class Rec:
@@ -161,8 +161,8 @@ def test_right_stick_scrolls_with_down_being_negative():
 
 def test_games_running_matches_known_game_processes():
     assert games_running(["bash", "pcsx2-qt", "kwin_wayland"])
-    assert games_running(["enrich-player"]) and games_running(["Vita3K"]) and games_running(["reaper"])
-    assert not games_running(["bash", "enrich-xmb", "gamescope", "plasmashell"])
+    assert games_running(["richy-player"]) and games_running(["Vita3K"]) and games_running(["reaper"])
+    assert not games_running(["bash", "richy-xmb", "gamescope", "plasmashell"])
 
 
 def test_running_comms_reads_a_proc_tree(tmp_path):
@@ -176,7 +176,7 @@ def test_running_comms_reads_a_proc_tree(tmp_path):
 
 # ---- daemon pieces (padd.py) -------------------------------------------------------------------
 def test_state_from_sdl_merges_controllers_and_maps_names():
-    from enrich.padd import state_from_sdl
+    from richy.padd import state_from_sdl
     pads = [
         {"buttons": {"a", "dpad_up"}, "axes": {"lx": 0.2, "ly": 0.0, "rx": 0.0, "ry": 0.0, "lt": 0.0, "rt": 0.0}},
         {"buttons": {"guide"}, "axes": {"lx": -0.9, "ly": 0.0, "rx": 0.0, "ry": 0.4, "lt": 0.5, "rt": 0.0}},
@@ -187,13 +187,13 @@ def test_state_from_sdl_merges_controllers_and_maps_names():
 
 
 def test_state_from_sdl_with_no_pads_is_idle():
-    from enrich.padd import state_from_sdl
+    from richy.padd import state_from_sdl
     assert state_from_sdl([]) == PadState()
 
 
 def test_uinput_capabilities_cover_every_output():
     from evdev import ecodes as e
-    from enrich.padd import UInputSink, KEYMAP
+    from richy.padd import UInputSink, KEYMAP
     caps = UInputSink.capabilities()
     keys = set(caps[e.EV_KEY])
     for code in (e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE, e.KEY_ESC, e.KEY_ENTER, e.KEY_UP, e.KEY_DOWN,
@@ -206,13 +206,13 @@ def test_uinput_capabilities_cover_every_output():
 def test_the_virtual_device_is_not_a_gamepad():
     """If it advertised gamepad buttons or ABS axes, SDL would treat it as a controller and feed itself."""
     from evdev import ecodes as e
-    from enrich.padd import UInputSink
+    from richy.padd import UInputSink
     caps = UInputSink.capabilities()
     assert e.EV_ABS not in caps and e.BTN_SOUTH not in caps[e.EV_KEY]
 
 
 def test_gamepads_loader_reads_mapping_files_and_skips_missing(tmp_path):
-    from enrich.gamepads import load_mappings
+    from richy.gamepads import load_mappings
     db = tmp_path / "gamecontrollerdb.txt"
     db.write_text("# comment\n03000000c82d00001d30000000000000,Test Pad,a:b0,b:b1,x:b2,y:b3,"
                   "start:b7,back:b6,leftx:a0,lefty:a1,platform:Linux,\n")
@@ -221,12 +221,12 @@ def test_gamepads_loader_reads_mapping_files_and_skips_missing(tmp_path):
 
 
 def test_sdl_pads_start_headless_and_read_idle():
-    from enrich.padd import SdlPads
+    from richy.padd import SdlPads
     assert SdlPads().read() == PadState()
 
 
 def test_player_loads_the_controller_database(monkeypatch):
-    from enrich.player import inputs
+    from richy.player import inputs
     calls = []
     monkeypatch.setattr(inputs, "load_mappings", lambda: calls.append(1) or 0)
     inputs.Inputs().open_controllers()

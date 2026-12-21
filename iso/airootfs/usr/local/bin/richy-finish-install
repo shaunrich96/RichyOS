@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run after `archinstall` finishes (leave the new system mounted at /mnt, don't reboot yet):
+#   sudo richy-finish-install [/mnt]
+# Adds the RichyOS package repository to the new system and installs the RichyOS desktop and hardware stack.
+set -euo pipefail
+
+target="${1:-/mnt}"
+repo_src="${RICHY_REPO_SRC:-/opt/richy-repo}"
+
+die() { echo "richy-finish-install: $*" >&2; exit 1; }
+
+[ -f "$target/etc/os-release" ] || die "$target has no etc/os-release. Install Arch there with archinstall first and leave it mounted."
+[ -d "$repo_src" ] || die "the RichyOS repository $repo_src is missing from this image."
+
+mkdir -p "$target/opt/richy-repo"
+cp -a "$repo_src/." "$target/opt/richy-repo/"
+
+conf="$target/etc/pacman.conf"
+if grep -q '^#\[multilib\]' "$conf"; then
+  sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$conf"
+elif ! grep -q '^\[multilib\]' "$conf"; then
+  printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$conf"
+fi
+if ! grep -q '^\[richy\]' "$conf"; then
+  printf '\n[richy]\nSigLevel = Optional TrustAll\nServer = file:///opt/richy-repo\n' >> "$conf"
+fi
+
+arch-chroot "$target" pacman -Sy --noconfirm --needed richy-desktop richy-hardware
+
+mkdir -p "$target/etc/sddm.conf.d" "$target/var/lib/sddm"
+cat > "$target/etc/sddm.conf.d/richy.conf" <<'CONF'
+[Autologin]
+Session=richy-desktop.desktop
+
+[Theme]
+CursorTheme=macOS
+Font=Exo 2,10
+CONF
+printf '[Last]\nSession=/usr/share/wayland-sessions/richy-desktop.desktop\n' > "$target/var/lib/sddm/state.conf"
+
+echo "RichyOS installed. Reboot, then choose the 'RichyOS Desktop' session if the login screen asks."

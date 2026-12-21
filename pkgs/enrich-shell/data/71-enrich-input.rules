@@ -1,6 +1,0 @@
-# enRichOS input access.
-# Let the logged-in player create virtual input devices (controller-as-mouse).
-KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"
-# 8BitDo controllers (vendor 2dc8): raw HID access for SDL's HIDAPI driver.
-KERNEL=="hidraw*", ATTRS{idVendor}=="2dc8", MODE="0660", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="2dc8", MODE="0660", TAG+="uaccess"

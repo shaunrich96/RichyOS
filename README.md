@@ -1,7 +1,7 @@
-# enRichOS
+# RichyOS
 
 A gaming-first Arch Linux distribution: black-and-neon-blue macOS-style desktop (KDE Plasma + WhiteSur), a PS3-XMB-style
-dock (`enrich-xmb`), Windows `.exe` support through Proton, and a built-in emulator player (`enrich-player`, our own
+dock (`richy-xmb`), Windows `.exe` support through Proton, and a built-in emulator player (`richy-player`, our own
 libretro frontend; **no RetroArch**).
 
 **This repository is the build recipe, not a ready ISO.** It was written and unit-tested on a machine without Arch,
@@ -11,14 +11,14 @@ root, a GPU or a controller, so it was never booted. See [Untested here](#untest
 
 | Area | What |
 |---|---|
-| Desktop | Plasma 6 (Wayland), WhiteSur look + `EnrichNeon` colour scheme (near-black, #00e5ff accent), traffic-light buttons on the left, top bar with menu/tray/clock, desktop clock |
+| Desktop | Plasma 6 (Wayland), WhiteSur look + `RichyNeon` colour scheme (near-black, #00e5ff accent), traffic-light buttons on the left, top bar with menu/tray/clock, desktop clock |
 | Fonts / cursor | Orbitron (titles, clock) + Exo 2 (UI); black macOS cursor (`macOS` from AUR `apple_cursor`) |
 | XMB | Dock at the bottom with icon magnification. Click an icon = XMB-style list. `Meta+Space` (or tap the controller's Guide button) = full-screen XMB. Categories: Games (Steam), Windows, Retro, Apps, Settings, Power, Running |
-| Windows | `enrich-run` + umu-launcher + Proton-GE; one Wine prefix per program; `.exe`/`.msi` are registered with MIME and binfmt, so double-click or run `./setup.exe` |
+| Windows | `richy-run` + umu-launcher + Proton-GE; one Wine prefix per program; `.exe`/`.msi` are registered with MIME and binfmt, so double-click or run `./setup.exe` |
 | Retro (own player) | NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Genesis, N64, PS1 |
 | Retro (standalone, bundled) | PS2 (PCSX2), PSP (PPSSPP), PS Vita (Vita3K, experimental) |
 | Controllers | Pad-as-mouse/keyboard on the desktop and XMB; SDL controller database for the player |
-| Hardware | `enrich-hardware`: firmware, Intel/AMD graphics + Vulkan, SOF audio, NetworkManager Wi-Fi, Bluetooth, power profiles, thermald |
+| Hardware | `richy-hardware`: firmware, Intel/AMD graphics + Vulkan, SOF audio, NetworkManager Wi-Fi, Bluetooth, power profiles, thermald |
 
 ## Build it (on an Arch machine)
 
@@ -26,18 +26,18 @@ root, a GPU or a controller, so it was never booted. See [Untested here](#untest
 sudo pacman -S --needed archiso base-devel git devtools
 ./build.sh repo           # as your normal user: builds our packages + the AUR ones in iso/aur-packages.txt
 ./build.sh profile        # assembles build/profile from archiso's releng profile
-sudo ./build.sh iso       # -> out/enrichos-*.iso
+sudo ./build.sh iso       # -> out/richyos-*.iso
 ```
 `build.sh repo` compiles AUR packages (PCSX2 is a big one). If an AUR package fails, fix or drop it from
-`iso/aur-packages.txt` and from the `depends` of `pkgs/enrich-shell/PKGBUILD`.
+`iso/aur-packages.txt` and from the `depends` of `pkgs/richy-shell/PKGBUILD`.
 
 ## Install it
 
-1. Boot the ISO (you are auto-logged-in as `enrich`, no password, in the enRichOS desktop).
+1. Boot the ISO (you are auto-logged-in as `richy`, no password, in the RichyOS desktop).
 2. Run `sudo archinstall`, choose a **minimal** profile, set up disk/user/network, and **don't reboot**.
-3. Run `sudo enrich-finish-install /mnt`. It copies the enRichOS repo into the new system and installs
-   `enrich-desktop` + `enrich-hardware` there.
-4. Reboot, pick the "enRichOS Desktop" session if SDDM asks.
+3. Run `sudo richy-finish-install /mnt`. It copies the RichyOS repo into the new system and installs
+   `richy-desktop` + `richy-hardware` there.
+4. Reboot, pick the "RichyOS Desktop" session if SDDM asks.
 
 ## Using it
 
@@ -53,18 +53,18 @@ sudo ./build.sh iso       # -> out/enrichos-*.iso
 ### Controllers (8BitDo and friends)
 
 - Anything the Linux kernel exposes as a gamepad and SDL knows about works, including via the community mapping db
-  (install AUR `sdl-gamecontrollerdb-git`; put your own lines in `~/.config/enrich/gamecontrollerdb.txt`).
+  (install AUR `sdl-gamecontrollerdb-git`; put your own lines in `~/.config/richy/gamecontrollerdb.txt`).
 - **8BitDo Ultimate 2C wired**: it has two USB modes. Reports say hold **X** while plugging in for XInput mode (the
   one to use) and **B** for the HID mode. A udev rule gives it raw-HID access.
-- **Pad-as-mouse** (`enrich-padmouse`, a systemd user service): left stick pointer (LT slow, RT fast), right stick
+- **Pad-as-mouse** (`richy-padmouse`, a systemd user service): left stick pointer (LT slow, RT fast), right stick
   scroll, A left click, X right click, Y middle click, B Esc, Start Enter, D-pad arrow keys, Guide tap = show/hide XMB.
   **Hold Guide (or Start+Back) for 1.5 s to switch it off/on.** It switches itself off while a game process
-  (enrich-player, PCSX2, PPSSPP, Vita3K, a Steam game, Proton) is running.
+  (richy-player, PCSX2, PPSSPP, Vita3K, a Steam game, Proton) is running.
 
 ## Environment variables
 
-`ENRICH_LIBRETRO_DIR` (cores, default `/usr/lib/libretro`), `ENRICH_BIOS_DIR`, `ENRICH_DATA_DIR`, `ENRICH_PROTON_DIR`,
-`ENRICH_VITA3K_DIR`, and for the builder `ENRICH_BUILD_DIR`, `ENRICH_RELENG_DIR`.
+`RICHY_LIBRETRO_DIR` (cores, default `/usr/lib/libretro`), `RICHY_BIOS_DIR`, `RICHY_DATA_DIR`, `RICHY_PROTON_DIR`,
+`RICHY_VITA3K_DIR`, and for the builder `RICHY_BUILD_DIR`, `RICHY_RELENG_DIR`.
 
 ## Packages that are not in the official repos
 

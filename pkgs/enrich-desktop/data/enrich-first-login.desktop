@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=enRichOS first-login setup
-Exec=/usr/bin/enrich-first-login
-OnlyShowIn=KDE;
-NoDisplay=true
-X-KDE-autostart-phase=2

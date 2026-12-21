@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Runs once per user on first Plasma login: WhiteSur look, traffic-light buttons, macOS-style top bar.
+set -uo pipefail
+
+marker="${XDG_STATE_HOME:-$HOME/.local/state}/richy/first-login-done"
+[ -e "$marker" ] && exit 0
+mkdir -p "$(dirname "$marker")"
+
+# Wait (up to ~60 s) for plasmashell to appear on the session bus.
+for _ in $(seq 1 120); do
+  qdbus6 org.kde.plasmashell >/dev/null 2>&1 && break
+  sleep 0.5
+done
+
+# Look-and-feel: pick the dark WhiteSur package if installed.
+laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | grep -i 'dark' | head -n1 | awk '{print $1}')
+[ -z "$laf" ] && laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | head -n1 | awk '{print $1}')
+[ -n "$laf" ] && plasma-apply-lookandfeel -a "$laf"
+
+# RichyOS colours (black + neon blue) go on top of WhiteSur, then icons and the black macOS cursor.
+plasma-apply-colorscheme RichyNeon
+kwriteconfig6 --file kdeglobals --group General --key AccentColor "0,229,255"
+kwriteconfig6 --file kdeglobals --group Icons --key Theme WhiteSur-dark
+plasma-apply-cursortheme macOS 2>/dev/null || true
+
+# Fonts: Exo 2 for the UI, Orbitron for window titles.
+kwriteconfig6 --file kdeglobals --group General --key font "Exo 2,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+kwriteconfig6 --file kdeglobals --group General --key menuFont "Exo 2,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+kwriteconfig6 --file kdeglobals --group General --key toolBarFont "Exo 2,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+kwriteconfig6 --file kdeglobals --group WM --key activeFont "Orbitron,9,-1,5,700,0,0,0,0,0,0,0,0,0,0,1"
+
+# macOS-style window buttons on the left (close, minimise, maximise).
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft XIA
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight ""
+qdbus6 org.kde.KWin /KWin reconfigure 2>/dev/null || true
+
+# Wallpaper.
+plasma-apply-wallpaperimage /usr/share/backgrounds/richy/richy-wave.svg 2>/dev/null || true
+
+# Top bar + desktop clock.
+qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+  "$(cat /usr/lib/richy/plasma-layout.js)" >/dev/null 2>&1 || true
+
+touch "$marker"

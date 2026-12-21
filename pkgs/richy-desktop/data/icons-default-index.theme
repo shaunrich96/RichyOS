@@ -1,0 +1,4 @@
+[Icon Theme]
+Name=Default
+Comment=RichyOS default cursor (black macOS)
+Inherits=macOS

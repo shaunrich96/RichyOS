@@ -1,0 +1,34 @@
+# Maintainer: RichyOS
+# Desktop integration: sessions, WhiteSur setup, kwin rule, shortcut, wallpaper. Builds from $startdir.
+pkgname=richy-desktop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='RichyOS desktop: Plasma + WhiteSur macOS-style look, XMB dock integration, gaming tweaks'
+arch=(any)
+url='https://example.invalid/richy-os'
+license=('GPL-3.0-or-later')
+depends=(richy-shell plasma-desktop plasma-workspace kwin sddm gamescope steam qt6-tools
+         pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager plasma-nm bluez
+         whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor ttf-orbitron ttf-exo-2
+         xdg-desktop-portal-kde noto-fonts)
+optdepends=('kdotool: shows running windows in the XMB')
+
+package() {
+  local src="$startdir"
+  install -Dm755 "$src/bin/richy-session" "$pkgdir/usr/bin/richy-session"
+  install -Dm755 "$src/bin/richy-first-login" "$pkgdir/usr/bin/richy-first-login"
+  install -Dm644 "$src/data/plasma-layout.js" "$pkgdir/usr/lib/richy/plasma-layout.js"
+  install -Dm644 "$src/data/richy-desktop.desktop" "$pkgdir/usr/share/wayland-sessions/richy-desktop.desktop"
+  install -Dm644 "$src/data/richy-console.desktop" "$pkgdir/usr/share/wayland-sessions/richy-console.desktop"
+  install -Dm644 "$src/data/kwinrulesrc" "$pkgdir/etc/skel/.config/kwinrulesrc"
+  install -Dm644 "$src/data/kglobalshortcutsrc" "$pkgdir/etc/skel/.config/kglobalshortcutsrc"
+  install -Dm644 "$src/data/richy-first-login.desktop" "$pkgdir/etc/xdg/autostart/richy-first-login.desktop"
+  install -Dm644 "$src/data/richy-wave.svg" "$pkgdir/usr/share/backgrounds/richy/richy-wave.svg"
+  install -Dm644 "$src/data/99-richy-gaming.conf" "$pkgdir/usr/lib/sysctl.d/99-richy-gaming.conf"
+  install -Dm644 "$src/data/richy-logo.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/richy-logo.svg"
+  install -Dm644 "$src/data/mimeapps.list" "$pkgdir/etc/xdg/mimeapps.list"
+  install -Dm644 "$src/data/RichyNeon.colors" "$pkgdir/usr/share/color-schemes/RichyNeon.colors"
+  install -Dm644 "$src/data/90-richy-cursor.conf" "$pkgdir/usr/lib/environment.d/90-richy-cursor.conf"
+  install -Dm644 "$src/data/icons-default-index.theme" "$pkgdir/usr/share/icons/default/index.theme"
+  install -Dm644 "$src/data/kcminputrc" "$pkgdir/etc/skel/.config/kcminputrc"
+}

@@ -1,4 +1,4 @@
 [tool.pytest.ini_options]
-pythonpath = ["pkgs/enrich-shell"]
+pythonpath = ["pkgs/richy-shell"]
 testpaths = ["tests"]
 filterwarnings = ["ignore:Using SDL2 binaries from pysdl2-dll:UserWarning"]

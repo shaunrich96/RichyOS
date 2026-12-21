@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-richy-rom-nes">
+    <comment>NES game</comment>
+    <glob weight="80" pattern="*.nes"/><glob weight="80" pattern="*.fds"/>
+    <glob weight="80" pattern="*.unf"/><glob weight="80" pattern="*.unif"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-snes">
+    <comment>Super Nintendo game</comment>
+    <glob weight="80" pattern="*.sfc"/><glob weight="80" pattern="*.smc"/>
+    <glob weight="80" pattern="*.swc"/><glob weight="80" pattern="*.fig"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-genesis">
+    <comment>Sega Genesis game</comment>
+    <glob weight="80" pattern="*.md"/><glob weight="80" pattern="*.gen"/><glob weight="80" pattern="*.smd"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-n64">
+    <comment>Nintendo 64 game</comment>
+    <glob weight="80" pattern="*.z64"/><glob weight="80" pattern="*.n64"/><glob weight="80" pattern="*.v64"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-ps1">
+    <comment>PlayStation disc image</comment>
+    <glob weight="80" pattern="*.cue"/><glob weight="80" pattern="*.pbp"/>
+    <glob weight="80" pattern="*.m3u"/><glob weight="80" pattern="*.ccd"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-disc">
+    <comment>Compressed disc image (PlayStation / PlayStation 2)</comment>
+    <glob weight="80" pattern="*.chd"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-gb">
+    <comment>Game Boy game</comment>
+    <glob weight="80" pattern="*.gb"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-gbc">
+    <comment>Game Boy Color game</comment>
+    <glob weight="80" pattern="*.gbc"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-gba">
+    <comment>Game Boy Advance game</comment>
+    <glob weight="80" pattern="*.gba"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-psp">
+    <comment>PlayStation Portable game</comment>
+    <glob weight="80" pattern="*.cso"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-vita">
+    <comment>PlayStation Vita game or launcher</comment>
+    <glob weight="80" pattern="*.vpk"/><glob weight="80" pattern="*.psvita"/>
+    <icon name="applications-games"/>
+  </mime-type>
+</mime-info>

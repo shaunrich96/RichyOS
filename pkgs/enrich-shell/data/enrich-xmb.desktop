@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=enRichOS XMB
-Exec=enrich-xmb
-Comment=Game and app dock
-Icon=applications-games
-Categories=System;
-StartupWMClass=enrich-xmb

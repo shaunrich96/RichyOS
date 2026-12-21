@@ -3,8 +3,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-XMB = ROOT / "pkgs/enrich-shell/enrich/xmb"
-DESK = ROOT / "pkgs/enrich-desktop"
+XMB = ROOT / "pkgs/richy-shell/richy/xmb"
+DESK = ROOT / "pkgs/richy-desktop"
 
 
 def rgb(h):
@@ -46,8 +46,8 @@ def test_xmb_uses_the_futuristic_fonts_everywhere():
 def test_color_scheme_is_near_black_with_neon_blue_accent():
     cp = configparser.ConfigParser(interpolation=None, strict=False)
     cp.optionxform = str
-    cp.read(DESK / "data/EnrichNeon.colors")
-    assert cp["General"]["ColorScheme"] == "EnrichNeon"
+    cp.read(DESK / "data/RichyNeon.colors")
+    assert cp["General"]["ColorScheme"] == "RichyNeon"
     for group in ("Colors:Window", "Colors:View", "Colors:Button"):
         r, g, b = map(int, cp[group]["BackgroundNormal"].split(","))
         assert max(r, g, b) <= 30, group
@@ -58,14 +58,14 @@ def test_color_scheme_is_near_black_with_neon_blue_accent():
 
 
 def test_first_login_applies_neon_scheme_after_whitesur_black_macos_cursor_and_fonts():
-    s = (DESK / "bin/enrich-first-login").read_text()
-    assert s.index("plasma-apply-lookandfeel -a") < s.index("plasma-apply-colorscheme EnrichNeon")
+    s = (DESK / "bin/richy-first-login").read_text()
+    assert s.index("plasma-apply-lookandfeel -a") < s.index("plasma-apply-colorscheme RichyNeon")
     assert "plasma-apply-cursortheme macOS" in s
     assert "Exo 2" in s and "Orbitron" in s
 
 
 def test_cursor_defaults_everywhere_are_black_macos():
-    assert "XCURSOR_THEME=macOS" in (DESK / "data/90-enrich-cursor.conf").read_text()
+    assert "XCURSOR_THEME=macOS" in (DESK / "data/90-richy-cursor.conf").read_text()
     idx = configparser.ConfigParser(interpolation=None, strict=False)
     idx.read(DESK / "data/icons-default-index.theme")
     assert idx["Icon Theme"]["Inherits"] == "macOS"
@@ -73,5 +73,5 @@ def test_cursor_defaults_everywhere_are_black_macos():
 
 
 def test_wallpaper_is_black_with_neon_lines():
-    svg = (DESK / "data/enrich-wave.svg").read_text().lower()
+    svg = (DESK / "data/richy-wave.svg").read_text().lower()
     assert "#000000" in svg and "#00e5ff" in svg

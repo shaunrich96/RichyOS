@@ -7,7 +7,7 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 BUILD = ROOT / "build.sh"
-FINISH = ROOT / "iso/airootfs/usr/local/bin/enrich-finish-install"
+FINISH = ROOT / "iso/airootfs/usr/local/bin/richy-finish-install"
 
 
 @pytest.fixture
@@ -35,39 +35,39 @@ def make_profile(tmp_path, releng, with_repo=False):
     out = tmp_path / "build"
     if with_repo:
         (out / "repo").mkdir(parents=True)
-        (out / "repo/enrich.db.tar.zst").write_bytes(b"db")
-    env = {**os.environ, "ENRICH_RELENG_DIR": str(releng), "ENRICH_BUILD_DIR": str(out)}
+        (out / "repo/richy.db.tar.zst").write_bytes(b"db")
+    env = {**os.environ, "RICHY_RELENG_DIR": str(releng), "RICHY_BUILD_DIR": str(out)}
     r = subprocess.run(["bash", str(BUILD), "profile"], capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     return out / "profile"
 
 
-def test_profile_has_enrich_packages_and_name(tmp_path, fake_releng):
+def test_profile_has_richy_packages_and_name(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
     pk = (p / "packages.x86_64").read_text().split()
-    for want in ("base", "linux", "enrich-desktop", "enrich-hardware", "archinstall", "firefox", "dolphin"):
+    for want in ("base", "linux", "richy-desktop", "richy-hardware", "archinstall", "firefox", "dolphin"):
         assert want in pk
     d = (p / "profiledef.sh").read_text()
-    assert 'iso_name="enrichos"' in d and "ENRICHOS" in d
+    assert 'iso_name="richyos"' in d and "RICHYOS" in d
 
 
-def test_pacman_conf_gets_multilib_and_enrich_repo(tmp_path, fake_releng):
+def test_pacman_conf_gets_multilib_and_richy_repo(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
     conf = (p / "pacman.conf").read_text()
     assert "\n[multilib]\nInclude" in conf and "#[multilib]" not in conf
-    assert f"[enrich]\nSigLevel = Optional TrustAll\nServer = file://{tmp_path}/build/repo" in conf
+    assert f"[richy]\nSigLevel = Optional TrustAll\nServer = file://{tmp_path}/build/repo" in conf
     runtime = (p / "airootfs/etc/pacman.conf").read_text()
-    assert "Server = file:///opt/enrich-repo" in runtime and str(tmp_path) not in runtime
+    assert "Server = file:///opt/richy-repo" in runtime and str(tmp_path) not in runtime
 
 
 def test_live_user_exists_passwordless_in_wheel(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
     e = p / "airootfs/etc"
-    assert "enrich:x:1000:1000:" in (e / "passwd").read_text()
-    assert "enrich::" in (e / "shadow").read_text()
-    assert "wheel:x:998:enrich" in (e / "group").read_text()
-    assert "wheel" in (e / "sudoers.d/10-enrich-wheel").read_text()
-    assert "enrich" in (e / "tmpfiles.d/enrich-live-home.conf").read_text()
+    assert "richy:x:1000:1000:" in (e / "passwd").read_text()
+    assert "richy::" in (e / "shadow").read_text()
+    assert "wheel:x:998:richy" in (e / "group").read_text()
+    assert "wheel" in (e / "sudoers.d/10-richy-wheel").read_text()
+    assert "richy" in (e / "tmpfiles.d/richy-live-home.conf").read_text()
     assert "root:x:0:0" in (e / "passwd").read_text()                  # releng's root kept
 
 
@@ -87,22 +87,22 @@ def test_services_enabled_and_conflicting_ones_removed(tmp_path, fake_releng):
 
 def test_sddm_autologin_and_global_pad_mouse_service(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
-    sddm = (p / "airootfs/etc/sddm.conf.d/enrich.conf").read_text()
-    assert "User=enrich" in sddm and "Session=enrich-desktop.desktop" in sddm and "CursorTheme=macOS" in sddm
-    pm = p / "airootfs/etc/systemd/user/graphical-session.target.wants/enrich-padmouse.service"
-    assert os.readlink(pm) == "/usr/lib/systemd/user/enrich-padmouse.service"
-    assert (p / "airootfs/etc/hostname").read_text().strip() == "enrichos"
+    sddm = (p / "airootfs/etc/sddm.conf.d/richy.conf").read_text()
+    assert "User=richy" in sddm and "Session=richy-desktop.desktop" in sddm and "CursorTheme=macOS" in sddm
+    pm = p / "airootfs/etc/systemd/user/graphical-session.target.wants/richy-padmouse.service"
+    assert os.readlink(pm) == "/usr/lib/systemd/user/richy-padmouse.service"
+    assert (p / "airootfs/etc/hostname").read_text().strip() == "richyos"
 
 
 def test_local_repo_is_shipped_inside_the_image_when_built(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng, with_repo=True)
-    assert (p / "airootfs/opt/enrich-repo/enrich.db.tar.zst").exists()
+    assert (p / "airootfs/opt/richy-repo/richy.db.tar.zst").exists()
 
 
 def test_build_is_repeatable(tmp_path, fake_releng):
     make_profile(tmp_path, fake_releng)
     p = make_profile(tmp_path, fake_releng)
-    assert (p / "packages.x86_64").read_text().split().count("enrich-desktop") == 1
+    assert (p / "packages.x86_64").read_text().split().count("richy-desktop") == 1
 
 
 def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
@@ -111,21 +111,21 @@ def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
     (target / "etc/os-release").write_text("ID=arch\n")
     (target / "etc/pacman.conf").write_text("[options]\n\n[core]\nInclude = x\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n")
     repo.mkdir()
-    (repo / "enrich.db.tar.zst").write_bytes(b"db")
+    (repo / "richy.db.tar.zst").write_bytes(b"db")
     bin_.mkdir()
     log = tmp_path / "chroot.log"
     stub = bin_ / "arch-chroot"
     stub.write_text(f'#!/usr/bin/env bash\necho "$@" >> {log}\n')
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
-    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "ENRICH_REPO_SRC": str(repo)}
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "RICHY_REPO_SRC": str(repo)}
     for _ in range(2):          # twice: must not duplicate anything
         r = subprocess.run(["bash", str(FINISH), str(target)], capture_output=True, text=True, env=env)
         assert r.returncode == 0, r.stdout + r.stderr
     conf = (target / "etc/pacman.conf").read_text()
-    assert conf.count("[enrich]") == 1 and conf.count("[multilib]") == 1 and "#[multilib]" not in conf
-    assert (target / "opt/enrich-repo/enrich.db.tar.zst").exists()
-    assert "pacman -Sy --noconfirm --needed enrich-desktop enrich-hardware" in log.read_text()
-    assert "Session=enrich-desktop.desktop" in (target / "etc/sddm.conf.d/enrich.conf").read_text()
+    assert conf.count("[richy]") == 1 and conf.count("[multilib]") == 1 and "#[multilib]" not in conf
+    assert (target / "opt/richy-repo/richy.db.tar.zst").exists()
+    assert "pacman -Sy --noconfirm --needed richy-desktop richy-hardware" in log.read_text()
+    assert "Session=richy-desktop.desktop" in (target / "etc/sddm.conf.d/richy.conf").read_text()
 
 
 def test_finish_install_refuses_a_target_that_is_not_an_installed_system(tmp_path):

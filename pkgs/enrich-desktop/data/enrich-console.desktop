@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=enRichOS Console (experimental)
-Comment=Full-screen XMB in gamescope
-Exec=/usr/bin/enrich-session console
-TryExec=/usr/bin/gamescope

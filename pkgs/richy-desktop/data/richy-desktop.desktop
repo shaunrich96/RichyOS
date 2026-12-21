@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=RichyOS Desktop
+Comment=RichyOS desktop (Plasma on Wayland)
+Exec=/usr/bin/richy-session desktop
+TryExec=/usr/bin/startplasma-wayland
+DesktopNames=KDE

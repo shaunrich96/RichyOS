@@ -1,0 +1,25 @@
+# Maintainer: RichyOS
+# Meta package: kernel, firmware and drivers for common laptops (written with a Lenovo Slim 7i 14IMH9 in mind:
+# Intel Core Ultra + Arc graphics, Intel Wi-Fi/Bluetooth, SOF audio).
+pkgname=richy-hardware
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='RichyOS hardware support: firmware, GPU/audio/Wi-Fi/Bluetooth stack, power management'
+arch=(any)
+url='https://example.invalid/richyos'
+license=('GPL-3.0-or-later')
+depends=(linux linux-firmware sof-firmware alsa-firmware alsa-ucm-conf intel-ucode amd-ucode
+         mesa lib32-mesa vulkan-icd-loader lib32-vulkan-icd-loader
+         vulkan-intel lib32-vulkan-intel intel-media-driver
+         vulkan-radeon lib32-vulkan-radeon
+         mesa-utils vulkan-tools
+         networkmanager wpa_supplicant wireless-regdb iw
+         bluez bluez-utils
+         power-profiles-daemon thermald fwupd acpi iio-sensor-proxy
+         ntfs-3g exfatprogs dosfstools
+         gamemode lib32-gamemode mangohud)
+install=richy-hardware.install
+
+package() {
+  :   # nothing to install: this package only pulls in the hardware stack and enables its services
+}

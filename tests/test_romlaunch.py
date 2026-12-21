@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 import pytest
-from enrich.romlaunch import LaunchError, build_command, link_pcsx2_bios, main
+from richy.romlaunch import LaunchError, build_command, link_pcsx2_bios, main
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def rom(tmp_path, name):
 def test_snes_command_keeps_path_as_one_arg(tmp_path, cores, bios):
     r = rom(tmp_path, "Pokémon Snap & Co (USA).sfc")
     cmd = build_command(r, cores, bios)
-    assert cmd == ["enrich-player", "--fullscreen", "--core", str(cores / "snes9x_libretro.so"), str(r)]
+    assert cmd == ["richy-player", "--fullscreen", "--core", str(cores / "snes9x_libretro.so"), str(r)]
 
 
 def test_ps1_prefers_hardware_core_then_falls_back(tmp_path, cores, bios):
@@ -82,8 +82,8 @@ def test_link_pcsx2_bios_creates_symlink(tmp_path, bios):
 
 
 def test_main_dry_run_prints_json_and_errors_return_1(tmp_path, cores, bios, capsys, monkeypatch):
-    monkeypatch.setenv("ENRICH_LIBRETRO_DIR", str(cores))
-    monkeypatch.setenv("ENRICH_BIOS_DIR", str(bios))
+    monkeypatch.setenv("RICHY_LIBRETRO_DIR", str(cores))
+    monkeypatch.setenv("RICHY_BIOS_DIR", str(bios))
     r = rom(tmp_path, "a.nes")
     assert main(["--dry-run", str(r)]) == 0
     assert json.loads(capsys.readouterr().out)[-1] == str(r)
@@ -102,14 +102,14 @@ def test_game_boy_family_uses_gambatte_and_gba_uses_mgba(tmp_path, cores, bios):
 
 
 def test_psp_uses_standalone_ppsspp(tmp_path, cores, bios, monkeypatch):
-    from enrich import romlaunch
+    from richy import romlaunch
     monkeypatch.setattr(romlaunch.shutil, "which", lambda n: "/usr/bin/ppsspp" if n == "ppsspp" else None)
     p = rom(tmp_path, "My Game.cso")
     assert build_command(p, cores, bios) == ["ppsspp", "--fullscreen", str(p)]
 
 
 def test_psp_falls_back_to_ppssppsdl_name(tmp_path, cores, bios, monkeypatch):
-    from enrich import romlaunch
+    from richy import romlaunch
     monkeypatch.setattr(romlaunch.shutil, "which", lambda n: None)
     assert build_command(rom(tmp_path, "x.cso"), cores, bios)[0] == "PPSSPPSDL"
 

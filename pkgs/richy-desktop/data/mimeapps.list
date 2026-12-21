@@ -1,0 +1,16 @@
+[Default Applications]
+application/x-richy-rom-nes=richy-rom.desktop
+application/x-richy-rom-snes=richy-rom.desktop
+application/x-richy-rom-genesis=richy-rom.desktop
+application/x-richy-rom-n64=richy-rom.desktop
+application/x-richy-rom-ps1=richy-rom.desktop
+application/x-richy-rom-disc=richy-rom.desktop
+application/x-richy-rom-gb=richy-rom.desktop
+application/x-richy-rom-gbc=richy-rom.desktop
+application/x-richy-rom-gba=richy-rom.desktop
+application/x-richy-rom-psp=richy-rom.desktop
+application/x-richy-rom-vita=richy-rom.desktop
+application/x-ms-dos-executable=richy-run.desktop
+application/vnd.microsoft.portable-executable=richy-run.desktop
+application/x-msdownload=richy-run.desktop
+application/x-msi=richy-run.desktop

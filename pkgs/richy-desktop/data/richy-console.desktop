@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=RichyOS Console (experimental)
+Comment=Full-screen XMB in gamescope
+Exec=/usr/bin/richy-session console
+TryExec=/usr/bin/gamescope

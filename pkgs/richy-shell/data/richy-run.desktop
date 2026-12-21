@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Run Windows Program
+Exec=richy-run %f
+Icon=wine
+NoDisplay=true
+MimeType=application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msdownload;application/x-msi;

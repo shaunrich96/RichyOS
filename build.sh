@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# enRichOS image builder.
+# RichyOS image builder.
 #   ./build.sh repo      build our packages (+ the AUR ones in iso/aur-packages.txt) into build/repo   (non-root, needs makepkg + sudo)
 #   ./build.sh profile   assemble the archiso profile in build/profile                                (no root needed)
 #   ./build.sh iso       run mkarchiso on that profile -> out/*.iso                                   (root)
@@ -7,8 +7,8 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-build="${ENRICH_BUILD_DIR:-$here/build}"
-releng="${ENRICH_RELENG_DIR:-/usr/share/archiso/configs/releng}"
+build="${RICHY_BUILD_DIR:-$here/build}"
+releng="${RICHY_RELENG_DIR:-/usr/share/archiso/configs/releng}"
 
 die() { echo "build.sh: $*" >&2; exit 1; }
 
@@ -16,7 +16,7 @@ cmd_repo() {
   command -v makepkg >/dev/null || die "makepkg not found (run this on Arch Linux)"
   [ "$(id -u)" -ne 0 ] || die "run 'repo' as a normal user, not root"
   mkdir -p "$build/repo" "$build/aur"
-  rm -f "$build"/repo/enrich.db* "$build"/repo/enrich.files*
+  rm -f "$build"/repo/richy.db* "$build"/repo/richy.files*
   for d in "$here"/pkgs/*/; do
     ( cd "$d" && PKGDEST="$build/repo" makepkg -dfc --noconfirm )
   done
@@ -25,7 +25,7 @@ cmd_repo() {
     [ -d "$build/aur/$name" ] || git clone "https://aur.archlinux.org/$name.git" "$build/aur/$name"
     ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
   done < "$here/iso/aur-packages.txt"
-  repo-add "$build/repo/enrich.db.tar.zst" "$build"/repo/*.pkg.tar.zst
+  repo-add "$build/repo/richy.db.tar.zst" "$build"/repo/*.pkg.tar.zst
 }
 
 enable_unit() {   # enable_unit <unit> <wants-dir under etc/systemd/system>
@@ -39,7 +39,7 @@ add_to_group() {  # add_to_group <group> <member> : only if the group exists in 
 }
 
 cmd_profile() {
-  [ -d "$releng" ] || die "archiso releng profile not found at $releng (install the archiso package, or set ENRICH_RELENG_DIR)"
+  [ -d "$releng" ] || die "archiso releng profile not found at $releng (install the archiso package, or set RICHY_RELENG_DIR)"
   profile="$build/profile"
   airootfs="$profile/airootfs"
   rm -rf "$profile"
@@ -53,16 +53,16 @@ cmd_profile() {
 
   # image identity + permissions
   sed -i -E \
-    -e 's/^iso_name=.*/iso_name="enrichos"/' \
-    -e 's/^iso_label=.*/iso_label="ENRICHOS_$(date +%Y%m)"/' \
-    -e 's/^iso_publisher=.*/iso_publisher="enRichOS"/' \
-    -e 's/^iso_application=.*/iso_application="enRichOS Live\/Install"/' \
+    -e 's/^iso_name=.*/iso_name="richyos"/' \
+    -e 's/^iso_label=.*/iso_label="RICHYOS_$(date +%Y%m)"/' \
+    -e 's/^iso_publisher=.*/iso_publisher="RichyOS"/' \
+    -e 's/^iso_application=.*/iso_application="RichyOS Live\/Install"/' \
     "$profile/profiledef.sh"
   cat >> "$profile/profiledef.sh" <<'PERMS'
 file_permissions+=(
-  ["/usr/local/bin/enrich-finish-install"]="0:0:755"
+  ["/usr/local/bin/richy-finish-install"]="0:0:755"
   ["/etc/sudoers.d"]="0:0:750"
-  ["/etc/sudoers.d/10-enrich-wheel"]="0:0:440"
+  ["/etc/sudoers.d/10-richy-wheel"]="0:0:440"
 )
 PERMS
 
@@ -73,9 +73,9 @@ PERMS
     printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$profile/pacman.conf"
   fi
   cp "$profile/pacman.conf" "$profile/pacman.conf.runtime"
-  printf '\n[enrich]\nSigLevel = Optional TrustAll\nServer = file://%s/repo\n' "$build" >> "$profile/pacman.conf"
+  printf '\n[richy]\nSigLevel = Optional TrustAll\nServer = file://%s/repo\n' "$build" >> "$profile/pacman.conf"
   mkdir -p "$airootfs/etc"
-  { cat "$profile/pacman.conf.runtime"; printf '\n[enrich]\nSigLevel = Optional TrustAll\nServer = file:///opt/enrich-repo\n'; } \
+  { cat "$profile/pacman.conf.runtime"; printf '\n[richy]\nSigLevel = Optional TrustAll\nServer = file:///opt/richy-repo\n'; } \
     > "$airootfs/etc/pacman.conf"
   rm "$profile/pacman.conf.runtime"
 
@@ -83,21 +83,21 @@ PERMS
   cp -a "$here/iso/airootfs/." "$airootfs/"
 
   # live user (passwordless, sudo via wheel)
-  echo "enrich:x:1000:1000:enRichOS live user:/home/enrich:/bin/bash" >> "$airootfs/etc/passwd"
-  echo "enrich::14871::::::" >> "$airootfs/etc/shadow"
-  echo "enrich:x:1000:" >> "$airootfs/etc/group"
-  echo "enrich:!::" >> "$airootfs/etc/gshadow"
-  for g in wheel video audio input; do add_to_group "$g" enrich; done
+  echo "richy:x:1000:1000:RichyOS live user:/home/richy:/bin/bash" >> "$airootfs/etc/passwd"
+  echo "richy::14871::::::" >> "$airootfs/etc/shadow"
+  echo "richy:x:1000:" >> "$airootfs/etc/group"
+  echo "richy:!::" >> "$airootfs/etc/gshadow"
+  for g in wheel video audio input; do add_to_group "$g" richy; done
   mkdir -p "$airootfs/etc/sudoers.d" "$airootfs/etc/tmpfiles.d" "$airootfs/etc/sddm.conf.d"
-  echo '%wheel ALL=(ALL:ALL) NOPASSWD: ALL' > "$airootfs/etc/sudoers.d/10-enrich-wheel"
+  echo '%wheel ALL=(ALL:ALL) NOPASSWD: ALL' > "$airootfs/etc/sudoers.d/10-richy-wheel"
   # home is built from /etc/skel at boot, so the packaged skel files (kwin rule, shortcut, cursor) land in it
-  printf 'C /home/enrich 0750 enrich enrich - /etc/skel\nZ /home/enrich - enrich enrich -\n' \
-    > "$airootfs/etc/tmpfiles.d/enrich-live-home.conf"
-  echo enrichos > "$airootfs/etc/hostname"
-  cat > "$airootfs/etc/sddm.conf.d/enrich.conf" <<'CONF'
+  printf 'C /home/richy 0750 richy richy - /etc/skel\nZ /home/richy - richy richy -\n' \
+    > "$airootfs/etc/tmpfiles.d/richy-live-home.conf"
+  echo richyos > "$airootfs/etc/hostname"
+  cat > "$airootfs/etc/sddm.conf.d/richy.conf" <<'CONF'
 [Autologin]
-User=enrich
-Session=enrich-desktop.desktop
+User=richy
+Session=richy-desktop.desktop
 
 [Theme]
 CursorTheme=macOS
@@ -119,13 +119,13 @@ CONF
   ln -sf /usr/lib/systemd/system/sddm.service "$airootfs/etc/systemd/system/display-manager.service"
   ln -sf /usr/lib/systemd/system/graphical.target "$airootfs/etc/systemd/system/default.target"
   mkdir -p "$airootfs/etc/systemd/user/graphical-session.target.wants"
-  ln -sf /usr/lib/systemd/user/enrich-padmouse.service \
-    "$airootfs/etc/systemd/user/graphical-session.target.wants/enrich-padmouse.service"
+  ln -sf /usr/lib/systemd/user/richy-padmouse.service \
+    "$airootfs/etc/systemd/user/graphical-session.target.wants/richy-padmouse.service"
 
-  # ship the local package repo inside the image so `enrich-finish-install` can use it offline
+  # ship the local package repo inside the image so `richy-finish-install` can use it offline
   if [ -d "$build/repo" ]; then
-    mkdir -p "$airootfs/opt/enrich-repo"
-    cp -a "$build/repo/." "$airootfs/opt/enrich-repo/"
+    mkdir -p "$airootfs/opt/richy-repo"
+    cp -a "$build/repo/." "$airootfs/opt/richy-repo/"
   fi
   echo "profile ready: $profile"
 }
@@ -133,7 +133,7 @@ CONF
 cmd_iso() {
   command -v mkarchiso >/dev/null || die "mkarchiso not found (install the archiso package)"
   [ "$(id -u)" -eq 0 ] || die "run 'iso' as root (sudo ./build.sh iso)"
-  [ -f "$build/repo/enrich.db.tar.zst" ] || die "no local repo yet: run ./build.sh repo first"
+  [ -f "$build/repo/richy.db.tar.zst" ] || die "no local repo yet: run ./build.sh repo first"
   [ -d "$build/profile" ] || cmd_profile
   mkarchiso -v -w "$build/work" -o "$here/out" "$build/profile"
 }

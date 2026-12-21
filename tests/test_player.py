@@ -1,8 +1,8 @@
 import struct
 import zipfile
 import pytest
-from enrich.player.core import Player
-from enrich.player.main import main
+from richy.player.core import Player
+from richy.player.main import main
 
 
 def make(tmp_path, fakecore, data=b"H", name="a.fake", **kw):

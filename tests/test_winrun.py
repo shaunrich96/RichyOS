@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 import pytest
-from enrich import winrun
+from richy import winrun
 
 
 def make_proton(root: Path, name: str) -> Path:
@@ -68,7 +68,7 @@ def test_register_new_programs(tmp_path):
 
 
 def test_main_dry_run(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("ENRICH_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RICHY_DATA_DIR", str(tmp_path))
     exe = tmp_path / "dl" / "Cool Setup.exe"
     exe.parent.mkdir()
     exe.write_bytes(b"MZ")
@@ -79,7 +79,7 @@ def test_main_dry_run(tmp_path, monkeypatch, capsys):
 
 
 def test_main_no_args_prints_usage_and_missing_file(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("ENRICH_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RICHY_DATA_DIR", str(tmp_path))
     assert winrun.main([]) == 2
     assert winrun.main([str(tmp_path / "nope.exe")]) == 1
     assert "not found" in capsys.readouterr().err.lower()

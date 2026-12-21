@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
-from enrich.xmb import app as xmb  # noqa: E402
+from richy.xmb import app as xmb  # noqa: E402
 
-OUT = Path(os.environ.get("ENRICH_RENDER_DIR", "/tmp/enrich-render"))
+OUT = Path(os.environ.get("RICHY_RENDER_DIR", "/tmp/richy-render"))
 
 
 @pytest.fixture(scope="module")
@@ -56,7 +56,7 @@ def test_launch_goes_through_host_with_argv_list(ctx):
     ctx.host.launched.clear()
     ctx.root.launchItem(ctx.host.categories[2]["items"][0])
     assert ctx.host.launched and isinstance(ctx.host.launched[0], list)
-    assert ctx.host.launched[0][0] == "enrich-rom"
+    assert ctx.host.launched[0][0] == "richy-rom"
 
 
 def test_dock_icons_magnify_under_the_pointer(ctx):

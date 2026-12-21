@@ -13,4 +13,4 @@ def fakecore(tmp_path_factory):
     src = Path(__file__).parent / "fakecore" / "fakecore.c"
     subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-o", str(out), str(src), "-lm"], check=True)
     return str(out)
-os.environ.setdefault("ENRICH_NO_DIALOG", "1")
+os.environ.setdefault("RICHY_NO_DIALOG", "1")
