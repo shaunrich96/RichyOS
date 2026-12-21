@@ -1,0 +1,12 @@
+# Extra packages for the enRichOS live/install image (the releng profile already has the base system).
+enrich-desktop
+enrich-hardware
+archinstall
+sddm
+konsole
+dolphin
+kate
+spectacle
+firefox
+mesa-utils
+vulkan-tools

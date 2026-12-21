@@ -1,0 +1,133 @@
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+BUILD = ROOT / "build.sh"
+FINISH = ROOT / "iso/airootfs/usr/local/bin/enrich-finish-install"
+
+
+@pytest.fixture
+def fake_releng(tmp_path):
+    r = tmp_path / "releng"
+    (r / "airootfs/etc/systemd/system/multi-user.target.wants").mkdir(parents=True)
+    (r / "airootfs/etc/systemd/network").mkdir(parents=True)
+    (r / "packages.x86_64").write_text("base\nlinux\nlinux-firmware\narchinstall\n")
+    (r / "profiledef.sh").write_text('#!/usr/bin/env bash\niso_name="archlinux"\niso_label="ARCH_$(date +%Y%m)"\n'
+                                     'file_permissions=(\n  ["/etc/shadow"]="0:0:400"\n)\n')
+    (r / "pacman.conf").write_text("[options]\nHoldPkg = pacman glibc\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n"
+                                   "[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n")
+    a = r / "airootfs/etc"
+    (a / "passwd").write_text("root:x:0:0:root:/root:/usr/bin/zsh\n")
+    (a / "shadow").write_text("root::14871::::::\n")
+    (a / "group").write_text("root:x:0:root\nwheel:x:998:\n")
+    (a / "gshadow").write_text("root:!*::root\nwheel:!*::\n")
+    for u in ("iwd", "systemd-networkd", "systemd-resolved"):
+        (a / f"systemd/system/multi-user.target.wants/{u}.service").symlink_to(f"/usr/lib/systemd/system/{u}.service")
+    (a / "systemd/network/20-ethernet.network").write_text("[Match]\nName=en*\n")
+    return r
+
+
+def make_profile(tmp_path, releng, with_repo=False):
+    out = tmp_path / "build"
+    if with_repo:
+        (out / "repo").mkdir(parents=True)
+        (out / "repo/enrich.db.tar.zst").write_bytes(b"db")
+    env = {**os.environ, "ENRICH_RELENG_DIR": str(releng), "ENRICH_BUILD_DIR": str(out)}
+    r = subprocess.run(["bash", str(BUILD), "profile"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return out / "profile"
+
+
+def test_profile_has_enrich_packages_and_name(tmp_path, fake_releng):
+    p = make_profile(tmp_path, fake_releng)
+    pk = (p / "packages.x86_64").read_text().split()
+    for want in ("base", "linux", "enrich-desktop", "enrich-hardware", "archinstall", "firefox", "dolphin"):
+        assert want in pk
+    d = (p / "profiledef.sh").read_text()
+    assert 'iso_name="enrichos"' in d and "ENRICHOS" in d
+
+
+def test_pacman_conf_gets_multilib_and_enrich_repo(tmp_path, fake_releng):
+    p = make_profile(tmp_path, fake_releng)
+    conf = (p / "pacman.conf").read_text()
+    assert "\n[multilib]\nInclude" in conf and "#[multilib]" not in conf
+    assert f"[enrich]\nSigLevel = Optional TrustAll\nServer = file://{tmp_path}/build/repo" in conf
+    runtime = (p / "airootfs/etc/pacman.conf").read_text()
+    assert "Server = file:///opt/enrich-repo" in runtime and str(tmp_path) not in runtime
+
+
+def test_live_user_exists_passwordless_in_wheel(tmp_path, fake_releng):
+    p = make_profile(tmp_path, fake_releng)
+    e = p / "airootfs/etc"
+    assert "enrich:x:1000:1000:" in (e / "passwd").read_text()
+    assert "enrich::" in (e / "shadow").read_text()
+    assert "wheel:x:998:enrich" in (e / "group").read_text()
+    assert "wheel" in (e / "sudoers.d/10-enrich-wheel").read_text()
+    assert "enrich" in (e / "tmpfiles.d/enrich-live-home.conf").read_text()
+    assert "root:x:0:0" in (e / "passwd").read_text()                  # releng's root kept
+
+
+def test_services_enabled_and_conflicting_ones_removed(tmp_path, fake_releng):
+    p = make_profile(tmp_path, fake_releng)
+    s = p / "airootfs/etc/systemd/system"
+    assert os.readlink(s / "multi-user.target.wants/NetworkManager.service") == "/usr/lib/systemd/system/NetworkManager.service"
+    assert os.readlink(s / "display-manager.service") == "/usr/lib/systemd/system/sddm.service"
+    assert os.readlink(s / "default.target") == "/usr/lib/systemd/system/graphical.target"
+    assert (s / "bluetooth.target.wants/bluetooth.service").is_symlink()
+    assert not (s / "multi-user.target.wants/iwd.service").exists()
+    assert not (s / "multi-user.target.wants/iwd.service").is_symlink()
+    assert not (s / "multi-user.target.wants/systemd-networkd.service").is_symlink()
+    assert not (p / "airootfs/etc/systemd/network/20-ethernet.network").exists()
+    assert (s / "multi-user.target.wants/systemd-resolved.service").is_symlink()   # NetworkManager uses it
+
+
+def test_sddm_autologin_and_global_pad_mouse_service(tmp_path, fake_releng):
+    p = make_profile(tmp_path, fake_releng)
+    sddm = (p / "airootfs/etc/sddm.conf.d/enrich.conf").read_text()
+    assert "User=enrich" in sddm and "Session=enrich-desktop.desktop" in sddm and "CursorTheme=macOS" in sddm
+    pm = p / "airootfs/etc/systemd/user/graphical-session.target.wants/enrich-padmouse.service"
+    assert os.readlink(pm) == "/usr/lib/systemd/user/enrich-padmouse.service"
+    assert (p / "airootfs/etc/hostname").read_text().strip() == "enrichos"
+
+
+def test_local_repo_is_shipped_inside_the_image_when_built(tmp_path, fake_releng):
+    p = make_profile(tmp_path, fake_releng, with_repo=True)
+    assert (p / "airootfs/opt/enrich-repo/enrich.db.tar.zst").exists()
+
+
+def test_build_is_repeatable(tmp_path, fake_releng):
+    make_profile(tmp_path, fake_releng)
+    p = make_profile(tmp_path, fake_releng)
+    assert (p / "packages.x86_64").read_text().split().count("enrich-desktop") == 1
+
+
+def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
+    target, repo, bin_ = tmp_path / "mnt", tmp_path / "repo", tmp_path / "bin"
+    (target / "etc").mkdir(parents=True)
+    (target / "etc/os-release").write_text("ID=arch\n")
+    (target / "etc/pacman.conf").write_text("[options]\n\n[core]\nInclude = x\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n")
+    repo.mkdir()
+    (repo / "enrich.db.tar.zst").write_bytes(b"db")
+    bin_.mkdir()
+    log = tmp_path / "chroot.log"
+    stub = bin_ / "arch-chroot"
+    stub.write_text(f'#!/usr/bin/env bash\necho "$@" >> {log}\n')
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "ENRICH_REPO_SRC": str(repo)}
+    for _ in range(2):          # twice: must not duplicate anything
+        r = subprocess.run(["bash", str(FINISH), str(target)], capture_output=True, text=True, env=env)
+        assert r.returncode == 0, r.stdout + r.stderr
+    conf = (target / "etc/pacman.conf").read_text()
+    assert conf.count("[enrich]") == 1 and conf.count("[multilib]") == 1 and "#[multilib]" not in conf
+    assert (target / "opt/enrich-repo/enrich.db.tar.zst").exists()
+    assert "pacman -Sy --noconfirm --needed enrich-desktop enrich-hardware" in log.read_text()
+    assert "Session=enrich-desktop.desktop" in (target / "etc/sddm.conf.d/enrich.conf").read_text()
+
+
+def test_finish_install_refuses_a_target_that_is_not_an_installed_system(tmp_path):
+    r = subprocess.run(["bash", str(FINISH), str(tmp_path)], capture_output=True, text=True)
+    assert r.returncode != 0 and "os-release" in r.stderr

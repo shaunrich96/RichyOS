@@ -10,6 +10,7 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 SHELL, DESKTOP = ROOT / "pkgs/enrich-shell", ROOT / "pkgs/enrich-desktop"
+HARDWARE = ROOT / "pkgs/enrich-hardware"
 
 
 def is_bash_script(p: Path):
@@ -154,3 +155,18 @@ def test_input_rules_grant_uinput_and_8bitdo_access_and_service_runs_the_daemon(
     assert svc["Service"]["ExecStart"] == "/usr/bin/enrich-padmouse"
     assert svc["Service"]["Restart"] == "on-failure"
     assert svc["Install"]["WantedBy"] == "graphical-session.target"
+
+
+def test_hardware_meta_package_pulls_laptop_wifi_audio_gpu_and_enables_services(tmp_path):
+    pkg, meta = pkg_build(HARDWARE, tmp_path)
+    deps = meta["DEPENDS"].split()
+    for d in ("linux", "linux-firmware", "sof-firmware", "alsa-ucm-conf", "intel-ucode", "amd-ucode",
+              "mesa", "vulkan-intel", "intel-media-driver", "lib32-mesa", "lib32-vulkan-intel", "vulkan-radeon",
+              "networkmanager", "wpa_supplicant", "wireless-regdb", "bluez", "bluez-utils",
+              "power-profiles-daemon", "thermald", "fwupd"):
+        assert d in deps, d
+    inst = (HARDWARE / "enrich-hardware.install").read_text()
+    for unit in ("NetworkManager.service", "bluetooth.service", "sddm.service", "power-profiles-daemon.service",
+                 "thermald.service"):
+        assert unit in inst
+    assert "post_install" in inst

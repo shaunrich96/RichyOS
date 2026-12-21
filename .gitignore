@@ -5,3 +5,8 @@ __pycache__/
 build/
 out/
 .pytest_cache/
+build/
+out/
+pkgs/*/pkg/
+pkgs/*/src/
+*.pkg.tar.zst

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run after `archinstall` finishes (leave the new system mounted at /mnt, don't reboot yet):
+#   sudo enrich-finish-install [/mnt]
+# Adds the enRichOS package repository to the new system and installs the enRichOS desktop and hardware stack.
+set -euo pipefail
+
+target="${1:-/mnt}"
+repo_src="${ENRICH_REPO_SRC:-/opt/enrich-repo}"
+
+die() { echo "enrich-finish-install: $*" >&2; exit 1; }
+
+[ -f "$target/etc/os-release" ] || die "$target has no etc/os-release. Install Arch there with archinstall first and leave it mounted."
+[ -d "$repo_src" ] || die "the enRichOS repository $repo_src is missing from this image."
+
+mkdir -p "$target/opt/enrich-repo"
+cp -a "$repo_src/." "$target/opt/enrich-repo/"
+
+conf="$target/etc/pacman.conf"
+if grep -q '^#\[multilib\]' "$conf"; then
+  sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$conf"
+elif ! grep -q '^\[multilib\]' "$conf"; then
+  printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$conf"
+fi
+if ! grep -q '^\[enrich\]' "$conf"; then
+  printf '\n[enrich]\nSigLevel = Optional TrustAll\nServer = file:///opt/enrich-repo\n' >> "$conf"
+fi
+
+arch-chroot "$target" pacman -Sy --noconfirm --needed enrich-desktop enrich-hardware
+
+mkdir -p "$target/etc/sddm.conf.d" "$target/var/lib/sddm"
+cat > "$target/etc/sddm.conf.d/enrich.conf" <<'CONF'
+[Autologin]
+Session=enrich-desktop.desktop
+
+[Theme]
+CursorTheme=macOS
+Font=Exo 2,10
+CONF
+printf '[Last]\nSession=/usr/share/wayland-sessions/enrich-desktop.desktop\n' > "$target/var/lib/sddm/state.conf"
+
+echo "enRichOS installed. Reboot, then choose the 'enRichOS Desktop' session if the login screen asks."
