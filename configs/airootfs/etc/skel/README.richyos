@@ -1,0 +1,9 @@
+# RichyOS Live Environment
+# Boot into the RichyOS console or desktop, then run:
+#   sudo richyos-install
+#
+# Or from SDDM, select "RichyOS Console" (full-screen XMB shell) or
+# "RichyOS Desktop" (macOS-like KDE Plasma).
+#
+# The installer is at /opt/richyos/arch-install.sh
+# Review DISK=, USERNAME, PASSWORD before running.

@@ -1,0 +1,94 @@
+# RichyOS live environment package list
+# These packages are installed in the ISO live environment so you can
+# run the RichyOS installer immediately after boot.
+
+# Base system
+base
+linux
+linux-firmware
+amd-ucode
+intel-ucode
+
+# Installer / disk tools
+arch-install-scripts
+grub
+efibootmgr
+dosfstools
+mtools
+os-prober
+ntfs-3g
+exfat-utils
+gptfdisk
+parted
+
+# Network
+networkmanager
+iwd
+wpa_supplicant
+dialog
+
+# Display (live env + GPU drivers for Lenovo laptops)
+xorg-server
+xorg-xinit
+mesa
+lib32-mesa
+vulkan-radeon
+vulkan-intel
+lib32-vulkan-radeon
+lib32-vulkan-intel
+nvidia
+nvidia-utils
+lib32-nvidia-utils
+
+# Audio
+pipewire
+pipewire-pulse
+wireplumber
+alsa-utils
+
+# Input / bluetooth / controller support
+bluez
+bluez-utils
+blueman
+python-evdev
+
+# RichyOS gaming stack (live environment)
+steam
+wine
+wine-gecko
+wine-mono
+lib32-wine
+lib32-wine-gecko
+lib32-wine-mono
+mangohud
+lib32-mangohud
+gamemode
+lib32-gamemode
+sdl2
+lib32-sdl2
+
+# Standalone emulators (no RetroArch)
+nestopia snes9x genesis-plus-gx mupen64plus mupen64plus-glide64mk2 mednafen mgba
+pcsx2 dolphin-emu melonds ppsspp waydroid
+
+# KDE Plasma desktop (console + desktop mode)
+plasma plasma-discover konsole dolphin kate sddm
+qt5-wayland qt6-wayland gtk3 gtk4 lxappearance
+xdg-desktop-portal-kde xdg-desktop-portal-gtk
+
+# Apps
+discord vlc qbittorrent simp-music chiaki obs-studio firefox chromium
+rclone timeshift
+
+# Build / system tools
+git curl wget unzip p7zip unrar bsdtar patch
+tk
+python-pip
+
+# Misc useful live tools
+sudo
+vim
+nano
+less
+which
+systemd

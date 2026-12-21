@@ -1,0 +1,10 @@
+[Unit]
+Description=RichyOS Installer Notice
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo "RichyOS live environment ready. Run: sudo richyos-install"'
+
+[Install]
+WantedBy=multi-user.target

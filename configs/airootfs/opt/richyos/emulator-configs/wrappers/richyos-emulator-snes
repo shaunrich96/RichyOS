@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# RichyOS native emulator wrapper — SNES
+set -euo pipefail
+
+SYSTEM="snes"
+ROM="$1"
+EMU="snes9x"
+SAVE_DIR="$HOME/.local/share/richyos/saves/$SYSTEM"
+mkdir -p "$SAVE_DIR"
+
+BASENAME=$(basename "$ROM")
+SAVEFILE="$SAVE_DIR/${BASENAME%.*}.sav"
+
+exec "$EMU" "$ROM" 2>/dev/null

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# richyos-install — Launch the RichyOS installer from the live environment
+set -euo pipefail
+
+echo "=============================================="
+echo "  RichyOS Installer"
+echo "  Arch Linux-based gaming OS"
+echo "=============================================="
+echo ""
+echo "This will install RichyOS to your target disk."
+echo "Review ~/RichyOS/arch-install.sh before running."
+echo ""
+
+# Ensure the repo is present
+if [[ ! -f /opt/richyos/arch-install.sh ]]; then
+    echo "RichyOS stack not found at /opt/richyos/ — something went wrong."
+    exit 1
+fi
+
+# Check we're root
+if [[ "$EUID" -ne 0 ]]; then
+    echo "You must be root to run the installer. Use: sudo richyos-install"
+    exit 1
+fi
+
+echo "Starting installer in 3 seconds... (Ctrl+C to abort)"
+sleep 3
+
+exec /opt/richyos/arch-install.sh

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mime-info SYSTEM "http://www.freedesktop.org/standards/shared-mime-info/mime-info.dtd">
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info/mime-info">
+
+  <!-- Nintendo Entertainment System -->
+  <mime-type type="application/x-richyos-nes">
+    <comment>NES ROM</comment>
+    <glob pattern="*.nes"/>
+    <icon name="richyos-emulator-nes"/>
+  </mime-type>
+
+  <!-- Super Nintendo -->
+  <mime-type type="application/x-richyos-snes">
+    <comment>SNES ROM</comment>
+    <glob pattern="*.sfc"/>
+    <glob pattern="*.smc"/>
+    <icon name="richyos-emulator-snes"/>
+  </mime-type>
+
+  <!-- Sega Genesis / Mega Drive -->
+  <mime-type type="application/x-richyos-genesis">
+    <comment>Sega Genesis ROM</comment>
+    <glob pattern="*.gen"/>
+    <glob pattern="*.md"/>
+    <icon name="richyos-emulator-genesis"/>
+  </mime-type>
+
+  <!-- Nintendo 64 -->
+  <mime-type type="application/x-richyos-n64">
+    <comment>Nintendo 64 ROM</comment>
+    <glob pattern="*.n64"/>
+    <glob pattern="*.v64"/>
+    <glob pattern="*.z64"/>
+    <icon name="richyos-emulator-n64"/>
+  </mime-type>
+
+  <!-- PlayStation 1 -->
+  <mime-type type="application/x-richyos-ps1">
+    <comment>PlayStation 1 disc image</comment>
+    <glob pattern="*.bin"/>
+    <glob pattern="*.cue"/>
+    <glob pattern="*.iso"/>
+    <icon name="richyos-emulator-ps1"/>
+  </mime-type>
+
+  <!-- Game Boy / Color -->
+  <mime-type type="application/x-richyos-gb">
+    <comment>Game Boy ROM</comment>
+    <glob pattern="*.gb"/>
+    <icon name="richyos-emulator-gb"/>
+  </mime-type>
+  <mime-type type="application/x-richyos-gbc">
+    <comment>Game Boy Color ROM</comment>
+    <glob pattern="*.gbc"/>
+    <icon name="richyos-emulator-gbc"/>
+  </mime-type>
+
+  <!-- Game Boy Advance -->
+  <mime-type type="application/x-richyos-gba">
+    <comment>Game Boy Advance ROM</comment>
+    <glob pattern="*.gba"/>
+    <icon name="richyos-emulator-gba"/>
+  </mime-type>
+
+  <!-- PlayStation 2 -->
+  <mime-type type="application/x-richyos-ps2">
+    <comment>PlayStation 2 disc image</comment>
+    <glob pattern="*.iso"/>
+    <glob pattern="*.bin"/>
+    <glob pattern="*.cue"/>
+    <icon name="richyos-emulator-ps2"/>
+  </mime-type>
+
+  <!-- Wii / GameCube -->
+  <mime-type type="application/x-richyos-wii">
+    <comment>Wii disc image</comment>
+    <glob pattern="*.wbfs"/>
+    <glob pattern="*.wbf1"/>
+    <glob pattern="*.iso"/>
+    <icon name="richyos-emulator-wii"/>
+  </mime-type>
+  <mime-type type="application/x-richyos-gamecube">
+    <comment>GameCube disc image</comment>
+    <glob pattern="*.iso"/>
+    <glob pattern="*.gcm"/>
+    <glob pattern="*.dol"/>
+    <glob pattern="*.elf"/>
+    <icon name="richyos-emulator-gamecube"/>
+  </mime-type>
+
+  <!-- Nintendo DS -->
+  <mime-type type="application/x-richyos-nds">
+    <comment>Nintendo DS ROM</comment>
+    <glob pattern="*.nds"/>
+    <icon name="richyos-emulator-nds"/>
+  </mime-type>
+
+  <!-- PSP -->
+  <mime-type type="application/x-richyos-psp">
+    <comment>PSP disc image</comment>
+    <glob pattern="*.iso"/>
+    <glob pattern="*.cso"/>
+    <icon name="richyos-emulator-psp"/>
+  </mime-type>
+
+  <!-- PS Vita -->
+  <mime-type type="application/x-richyos-vita">
+    <comment>PS Vita package</comment>
+    <glob pattern="*.vpk"/>
+    <icon name="richyos-emulator-vita"/>
+  </mime-type>
+
+  <!-- Original Xbox -->
+  <mime-type type="application/x-richyos-xbox">
+    <comment>Xbox disc image</comment>
+    <glob pattern="*.iso"/>
+    <glob pattern="*.xbe"/>
+    <icon name="richyos-emulator-xbox"/>
+  </mime-type>
+
+  <!-- Windows executable (Wine/Proton) -->
+  <mime-type type="application/x-ms-dos-executable">
+    <comment>Windows application</comment>
+    <glob pattern="*.exe"/>
+    <icon name="application-x-ms-dos-executable"/>
+  </mime-type>
+
+</mime-info>
