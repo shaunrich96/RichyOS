@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtGui import QGuiApplication, QImage, QPainter, QLinearGradient, QColor
 
 app = QGuiApplication([])
-src = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/arcadia-render")
+src = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/enrich-render")
 for name in ("dock", "dock-popup"):
     fg = QImage(str(src / f"{name}.png"))
     bg = QImage(fg.size(), QImage.Format.Format_ARGB32)

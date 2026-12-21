@@ -1,7 +1,7 @@
 import struct
 import pytest
-from arcadia.player.core import Player, PlayerError
-from arcadia.player.video import letterbox
+from enrich.player.core import Player, PlayerError
+from enrich.player.video import letterbox
 
 
 def test_letterbox_pillarboxes_4_3_in_16_9():

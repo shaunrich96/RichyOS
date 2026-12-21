@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=enRichOS Desktop
+Comment=enRichOS desktop (Plasma on Wayland)
+Exec=/usr/bin/enrich-session desktop
+TryExec=/usr/bin/startplasma-wayland
+DesktopNames=KDE

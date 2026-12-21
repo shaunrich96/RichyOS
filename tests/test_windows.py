@@ -1,6 +1,6 @@
 import os
 import stat
-from arcadia.windows import running_items
+from enrich.windows import running_items
 
 
 def fake_kdotool(tmp_path, monkeypatch):

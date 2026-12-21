@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Arcadia XMB
-Exec=arcadia-xmb
-OnlyShowIn=KDE;
-X-KDE-autostart-phase=2
-NoDisplay=true

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs once per user on first Plasma login: WhiteSur look, traffic-light buttons, macOS-style top bar.
+set -uo pipefail
+
+marker="${XDG_STATE_HOME:-$HOME/.local/state}/enrich/first-login-done"
+[ -e "$marker" ] && exit 0
+mkdir -p "$(dirname "$marker")"
+
+# Wait (up to ~60 s) for plasmashell to appear on the session bus.
+for _ in $(seq 1 120); do
+  qdbus6 org.kde.plasmashell >/dev/null 2>&1 && break
+  sleep 0.5
+done
+
+# Look-and-feel: pick the dark WhiteSur package if installed.
+laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | grep -i 'dark' | head -n1 | awk '{print $1}')
+[ -z "$laf" ] && laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | head -n1 | awk '{print $1}')
+[ -n "$laf" ] && plasma-apply-lookandfeel -a "$laf"
+
+# Icons and cursor.
+kwriteconfig6 --file kdeglobals --group Icons --key Theme WhiteSur-dark
+plasma-apply-cursortheme WhiteSur-cursors 2>/dev/null || true
+
+# macOS-style window buttons on the left (close, minimise, maximise).
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft XIA
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight ""
+qdbus6 org.kde.KWin /KWin reconfigure 2>/dev/null || true
+
+# Wallpaper.
+plasma-apply-wallpaperimage /usr/share/backgrounds/enrich/enrich-wave.svg 2>/dev/null || true
+
+# Top bar + desktop clock.
+qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+  "$(cat /usr/lib/enrich/plasma-layout.js)" >/dev/null 2>&1 || true
+
+touch "$marker"

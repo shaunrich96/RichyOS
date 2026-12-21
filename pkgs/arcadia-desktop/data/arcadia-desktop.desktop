@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Arcadia Desktop
-Comment=Arcadia OS desktop (Plasma on Wayland)
-Exec=/usr/bin/arcadia-session desktop
-TryExec=/usr/bin/startplasma-wayland
-DesktopNames=KDE

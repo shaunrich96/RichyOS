@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
-from arcadia import library
-from arcadia.library import Paths, build_categories, scan_apps, scan_roms, scan_steam, scan_windows
+from enrich import library
+from enrich.library import Paths, build_categories, scan_apps, scan_roms, scan_steam, scan_windows
 
 
 def _manifest(lib: Path, appid: int, name: str):
@@ -43,7 +43,7 @@ def test_scan_roms_names_with_spaces_and_unicode(tmp_path):
     assert ("Game", "PlayStation") in titles
     assert len(items) == 2
     snes = [i for i in items if i["subtitle"] == "Super Nintendo"][0]
-    assert snes["argv"] == ["arcadia-rom", str(rom)]
+    assert snes["argv"] == ["enrich-rom", str(rom)]
 
 
 def test_scan_windows_roundtrip_and_bad_file(tmp_path):
@@ -54,7 +54,7 @@ def test_scan_windows_roundtrip_and_bad_file(tmp_path):
     reg.write_text(json.dumps([{"name": "Cool Game", "exe": "/p/Cool Game/game.exe", "prefix": "cool"}]))
     (item,) = scan_windows(reg)
     assert item["title"] == "Cool Game"
-    assert item["argv"] == ["arcadia-run", "--prefix", "cool", "/p/Cool Game/game.exe"]
+    assert item["argv"] == ["enrich-run", "--prefix", "cool", "/p/Cool Game/game.exe"]
 
 
 def test_scan_apps_skips_hidden(tmp_path):
@@ -74,5 +74,5 @@ def test_build_categories_empty_home(tmp_path):
     assert [c["id"] for c in cats] == ["games", "windows", "retro", "apps", "settings", "power"]
     assert [c["items"] for c in cats[:4]] == [[], [], [], []]
     assert cats[4]["items"] and cats[5]["items"]
-    pick = [i for i in cats[4]["items"] if i["argv"] == ["arcadia-run", "--pick"]]
+    pick = [i for i in cats[4]["items"] if i["argv"] == ["enrich-run", "--pick"]]
     assert pick

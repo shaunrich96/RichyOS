@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Arcadia XMB
-Exec=arcadia-xmb
-Comment=Game and app dock
-Icon=applications-games
-Categories=System;
-StartupWMClass=arcadia-xmb

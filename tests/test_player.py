@@ -1,8 +1,8 @@
 import struct
 import zipfile
 import pytest
-from arcadia.player.core import Player
-from arcadia.player.main import main
+from enrich.player.core import Player
+from enrich.player.main import main
 
 
 def make(tmp_path, fakecore, data=b"H", name="a.fake", **kw):

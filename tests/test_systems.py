@@ -1,7 +1,7 @@
 from pathlib import Path
 import pytest
-from arcadia import systems
-from arcadia.systems import SYSTEMS, detect_system, clean_title
+from enrich import systems
+from enrich.systems import SYSTEMS, detect_system, clean_title
 
 
 @pytest.mark.parametrize("name,expected", [

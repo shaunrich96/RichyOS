@@ -1,4 +1,4 @@
-/* A tiny libretro core used only to test arcadia-player without real emulator cores.
+/* A tiny libretro core used only to test enrich-player without real emulator cores.
  * Frame (64x48 XRGB8888): R = 255 while RetroPad A is held else frame*4,
  * G = first byte of the ROM, B = 16 * (value of core option fake_gain, default 7).
  * Audio: 440 Hz tone (unless FAKECORE_SILENT is set).  SRAM: 1 KiB, byte 0 counts frames.

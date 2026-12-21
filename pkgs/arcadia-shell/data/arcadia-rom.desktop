@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Play with Arcadia
-Exec=arcadia-rom %f
-Icon=applications-games
-NoDisplay=true
-Categories=Game;Emulator;
-MimeType=application/x-arcadia-rom-nes;application/x-arcadia-rom-snes;application/x-arcadia-rom-genesis;application/x-arcadia-rom-n64;application/x-arcadia-rom-ps1;application/x-arcadia-rom-disc;application/x-cd-image;application/x-iso9660-image;

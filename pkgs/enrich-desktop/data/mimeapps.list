@@ -1,0 +1,11 @@
+[Default Applications]
+application/x-enrich-rom-nes=enrich-rom.desktop
+application/x-enrich-rom-snes=enrich-rom.desktop
+application/x-enrich-rom-genesis=enrich-rom.desktop
+application/x-enrich-rom-n64=enrich-rom.desktop
+application/x-enrich-rom-ps1=enrich-rom.desktop
+application/x-enrich-rom-disc=enrich-rom.desktop
+application/x-ms-dos-executable=enrich-run.desktop
+application/vnd.microsoft.portable-executable=enrich-run.desktop
+application/x-msdownload=enrich-run.desktop
+application/x-msi=enrich-run.desktop

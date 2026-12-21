@@ -1,7 +1,0 @@
-#!/usr/bin/python
-import sys
-
-sys.path.insert(0, "/usr/lib/arcadia")
-from arcadia.player.main import main  # noqa: E402
-
-sys.exit(main())

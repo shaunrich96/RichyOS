@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Toggle Arcadia XMB
-Exec=arcadia-xmb --toggle
-Icon=applications-games
-NoDisplay=true

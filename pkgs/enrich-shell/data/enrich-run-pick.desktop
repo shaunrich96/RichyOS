@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Run Windows Program…
+Exec=enrich-run --pick
+Comment=Install or open a Windows .exe or .msi with Proton
+Icon=wine
+Categories=System;Game;
