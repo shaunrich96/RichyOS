@@ -89,3 +89,44 @@ def test_main_dry_run_prints_json_and_errors_return_1(tmp_path, cores, bios, cap
     assert json.loads(capsys.readouterr().out)[-1] == str(r)
     assert main(["--dry-run", str(rom(tmp_path, "x.txt"))]) == 1
     assert "know how to open" in capsys.readouterr().err
+
+
+def test_game_boy_family_uses_gambatte_and_gba_uses_mgba(tmp_path, cores, bios):
+    for n in ("gambatte_libretro.so", "mgba_libretro.so"):
+        (cores / n).write_bytes(b"")
+    gb = build_command(rom(tmp_path, "a.gb"), cores, bios)
+    gbc = build_command(rom(tmp_path, "b.gbc"), cores, bios)
+    gba = build_command(rom(tmp_path, "c.gba"), cores, bios)
+    assert gb[3].endswith("gambatte_libretro.so") and gbc[3].endswith("gambatte_libretro.so")
+    assert gba[3].endswith("mgba_libretro.so")
+
+
+def test_psp_uses_standalone_ppsspp(tmp_path, cores, bios, monkeypatch):
+    from enrich import romlaunch
+    monkeypatch.setattr(romlaunch.shutil, "which", lambda n: "/usr/bin/ppsspp" if n == "ppsspp" else None)
+    p = rom(tmp_path, "My Game.cso")
+    assert build_command(p, cores, bios) == ["ppsspp", "--fullscreen", str(p)]
+
+
+def test_psp_falls_back_to_ppssppsdl_name(tmp_path, cores, bios, monkeypatch):
+    from enrich import romlaunch
+    monkeypatch.setattr(romlaunch.shutil, "which", lambda n: None)
+    assert build_command(rom(tmp_path, "x.cso"), cores, bios)[0] == "PPSSPPSDL"
+
+
+def test_vita_launcher_file_runs_title_id(tmp_path, cores, bios):
+    p = tmp_path / "Game.psvita"
+    p.write_text("\nPCSE00005\n")
+    assert build_command(p, cores, bios) == ["Vita3K", "--fullscreen", "-r", "PCSE00005"]
+
+
+def test_vita_launcher_file_without_id_is_readable_error(tmp_path, cores, bios):
+    p = tmp_path / "Game.psvita"
+    p.write_text("not a title id\n")
+    with pytest.raises(LaunchError, match="title ID"):
+        build_command(p, cores, bios)
+
+
+def test_vpk_opens_vita3k_installer(tmp_path, cores, bios):
+    p = rom(tmp_path, "Game.vpk")
+    assert build_command(p, cores, bios) == ["Vita3K", str(p)]

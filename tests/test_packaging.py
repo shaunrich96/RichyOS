@@ -70,7 +70,8 @@ def test_desktop_files_parse():
 def test_mime_types_cover_every_system():
     tree = ET.parse(SHELL / "data/enrich-mime.xml")
     globs = {g.get("pattern") for g in tree.iter("{http://www.freedesktop.org/standards/shared-mime-info}glob")}
-    for ext in ("nes", "sfc", "smc", "md", "gen", "z64", "n64", "v64", "cue", "pbp", "chd"):
+    for ext in ("nes", "sfc", "smc", "md", "gen", "z64", "n64", "v64", "cue", "pbp", "chd",
+                "gb", "gbc", "gba", "cso", "vpk", "psvita"):
         assert f"*.{ext}" in globs, ext
 
 
@@ -87,7 +88,7 @@ def test_enrich_shell_package_contents_and_no_retroarch(tmp_path):
     deps = meta["DEPENDS"].split()
     for d in ("pyside6", "python-pysdl2", "umu-launcher", "libretro-nestopia", "libretro-snes9x",
               "libretro-genesis-plus-gx", "libretro-mupen64plus-next", "libretro-beetle-psx",
-              "libretro-beetle-psx-hw", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog"):
+              "libretro-beetle-psx-hw", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog"):
         assert d in deps, d
     assert "retroarch" not in deps and not any(d.startswith("retroarch") for d in deps)
     first = (pkg / "usr/bin/enrich-player").read_text().splitlines()[0]

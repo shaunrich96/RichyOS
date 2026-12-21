@@ -70,3 +70,37 @@ def test_ps2_has_no_libretro_core():
     assert SYSTEMS["ps2"].cores == ()
     assert SYSTEMS["n64"].cores == ("mupen64plus_next_libretro.so",)
     assert SYSTEMS["ps1"].cores == ("mednafen_psx_hw_libretro.so", "mednafen_psx_libretro.so")
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("a.gb", "gb"), ("a.gbc", "gbc"), ("a.gba", "gba"), ("a.cso", "psp"),
+    ("a.vpk", "vita"), ("a.psvita", "vita"),
+])
+def test_handheld_extensions(tmp_path, name, expected):
+    p = tmp_path / name
+    p.write_bytes(b"x")
+    assert detect_system(p) == expected
+
+
+def test_pbp_in_psp_folder_is_psp_but_default_stays_ps1(tmp_path):
+    (tmp_path / "psp").mkdir()
+    in_psp = tmp_path / "psp" / "eboot.pbp"
+    in_psp.write_bytes(b"x")
+    loose = tmp_path / "eboot.pbp"
+    loose.write_bytes(b"x")
+    assert detect_system(in_psp) == "psp"
+    assert detect_system(loose) == "ps1"
+
+
+def test_iso_with_psp_game_dir_is_psp(tmp_path, monkeypatch):
+    p = tmp_path / "game.iso"
+    p.write_bytes(b"x")
+    monkeypatch.setattr(systems, "_has_psp_game", lambda path: True)
+    assert detect_system(p) == "psp"
+
+
+def test_new_systems_registered_with_cores():
+    assert SYSTEMS["gb"].cores == ("gambatte_libretro.so",)
+    assert SYSTEMS["gbc"].cores == ("gambatte_libretro.so",)
+    assert SYSTEMS["gba"].cores == ("mgba_libretro.so",)
+    assert SYSTEMS["psp"].cores == () and SYSTEMS["vita"].cores == ()

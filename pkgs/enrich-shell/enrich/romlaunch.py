@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -35,6 +37,24 @@ def _has_ps2_bios(bios_dir: Path) -> bool:
     return d.is_dir() and any(p.is_file() and p.stat().st_size >= 2 * MiB for p in d.iterdir())
 
 
+def _ppsspp_bin() -> str:
+    for name in ("ppsspp", "PPSSPPSDL"):
+        if shutil.which(name):
+            return name
+    return "PPSSPPSDL"
+
+
+def _vita_title_id(path: Path):
+    try:
+        for line in path.read_text(errors="ignore").splitlines():
+            if line.strip():
+                m = re.fullmatch(r"[A-Z]{4}\d{5}", line.strip())
+                return m.group(0) if m else None
+    except OSError:
+        pass
+    return None
+
+
 def build_command(rom, core_dir=None, bios_dir=None) -> list:
     rom = Path(rom)
     core_dir = Path(core_dir) if core_dir else default_core_dir()
@@ -50,6 +70,15 @@ def build_command(rom, core_dir=None, bios_dir=None) -> list:
         if not _has_ps2_bios(bios_dir):
             raise LaunchError(f"{system.name} games need a BIOS. Copy your own BIOS file into {bios_dir / 'ps2'}.")
         return ["pcsx2-qt", "-batch", "-fullscreen", "--", str(rom)]
+    if sid == "psp":
+        return [_ppsspp_bin(), "--fullscreen", str(rom)]
+    if sid == "vita":
+        if rom.suffix.lower() != ".psvita":
+            return ["Vita3K", str(rom)]        # .vpk/.zip/.pkg: Vita3K installs it, you then launch from the XMB
+        tid = _vita_title_id(rom)
+        if not tid:
+            raise LaunchError(f"{rom.name} must contain the game's title ID (like PCSE00005) on its first line.")
+        return ["Vita3K", "--fullscreen", "-r", tid]
     for core in system.cores:
         if (core_dir / core).exists():
             return ["enrich-player", "--fullscreen", "--core", str(core_dir / core), str(rom)]

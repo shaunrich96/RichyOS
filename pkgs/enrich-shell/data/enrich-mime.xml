@@ -33,4 +33,29 @@
     <glob weight="80" pattern="*.chd"/>
     <icon name="applications-games"/>
   </mime-type>
+  <mime-type type="application/x-enrich-rom-gb">
+    <comment>Game Boy game</comment>
+    <glob weight="80" pattern="*.gb"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-enrich-rom-gbc">
+    <comment>Game Boy Color game</comment>
+    <glob weight="80" pattern="*.gbc"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-enrich-rom-gba">
+    <comment>Game Boy Advance game</comment>
+    <glob weight="80" pattern="*.gba"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-enrich-rom-psp">
+    <comment>PlayStation Portable game</comment>
+    <glob weight="80" pattern="*.cso"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-enrich-rom-vita">
+    <comment>PlayStation Vita game or launcher</comment>
+    <glob weight="80" pattern="*.vpk"/><glob weight="80" pattern="*.psvita"/>
+    <icon name="applications-games"/>
+  </mime-type>
 </mime-info>

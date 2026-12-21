@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import configparser
 import json
+import os
+import struct
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +26,7 @@ class Paths:
     rom_root: Path = None
     windows_registry: Path = None
     app_dirs: list = field(default_factory=list)
+    vita_root: Path = None
 
     @classmethod
     def default(cls):
@@ -35,6 +38,7 @@ class Paths:
             rom_root=home / "Games/ROMs",
             windows_registry=home / ".local/share/enrich/windows.json",
             app_dirs=[home / ".local/share/applications", Path("/usr/share/applications")],
+            vita_root=Path(os.environ.get("ENRICH_VITA3K_DIR", home / ".local/share/Vita3K/Vita3K")),
         )
 
     def ensure_dirs(self):
@@ -91,6 +95,39 @@ def scan_steam(steam_roots) -> list:
                 seen.add(appid)
                 items.append(_item(f"steam:{appid}", name, "Steam",
                                    ["steam", f"steam://rungameid/{appid}"], _steam_art(root, appid)))
+    return sorted(items, key=lambda i: i["title"].lower())
+
+
+def _sfo_title(path: Path):
+    """TITLE from a PSF/SFO file (param.sfo), or None."""
+    try:
+        b = path.read_bytes()
+        if b[:4] != b"\0PSF":
+            return None
+        kt, dt, n = struct.unpack_from("<III", b, 8)
+        for i in range(n):
+            ko, _fmt, ln, _mx, do = struct.unpack_from("<HHIII", b, 20 + 16 * i)
+            kend = b.index(b"\0", kt + ko)
+            if b[kt + ko:kend] == b"TITLE":
+                return b[dt + do:dt + do + ln].split(b"\0")[0].decode("utf-8", "replace").replace("\n", " ")
+    except (OSError, struct.error, ValueError):
+        pass
+    return None
+
+
+def scan_vita(vita_root) -> list:
+    """Games already installed in Vita3K (ux0/app/<TITLE_ID>)."""
+    if not vita_root:
+        return []
+    apps = Path(vita_root) / "ux0/app"
+    if not apps.is_dir():
+        return []
+    items = []
+    for d in sorted(apps.iterdir()):
+        if d.is_dir():
+            title = _sfo_title(d / "sce_sys/param.sfo") or d.name
+            items.append(_item(f"vita:{d.name}", title, SYSTEMS["vita"].name,
+                               ["Vita3K", "--fullscreen", "-r", d.name]))
     return sorted(items, key=lambda i: i["title"].lower())
 
 
@@ -171,7 +208,7 @@ def build_categories(env: Paths) -> list:
     return [
         {"id": "games", "title": "Games", "icon": "games", "items": scan_steam(env.steam_roots)},
         {"id": "windows", "title": "Windows", "icon": "windows", "items": scan_windows(env.windows_registry)},
-        {"id": "retro", "title": "Retro", "icon": "retro", "items": scan_roms(env.rom_root)},
+        {"id": "retro", "title": "Retro", "icon": "retro", "items": scan_roms(env.rom_root) + scan_vita(env.vita_root)},
         {"id": "apps", "title": "Apps", "icon": "apps", "items": scan_apps(env.app_dirs)},
         {"id": "settings", "title": "Settings", "icon": "settings", "items": _settings(env)},
         {"id": "power", "title": "Power", "icon": "power", "items": _power()},

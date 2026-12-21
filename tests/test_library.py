@@ -76,3 +76,38 @@ def test_build_categories_empty_home(tmp_path):
     assert cats[4]["items"] and cats[5]["items"]
     pick = [i for i in cats[4]["items"] if i["argv"] == ["enrich-run", "--pick"]]
     assert pick
+
+
+def _sfo(entries: dict) -> bytes:
+    import struct
+    keys, data, idx = b"", b"", []
+    for k, v in entries.items():
+        raw = v.encode() + b"\0"
+        idx.append((len(keys), len(raw), len(data)))
+        keys += k.encode() + b"\0"
+        data += raw
+    kt = 20 + 16 * len(entries)
+    dt = kt + len(keys)
+    out = b"\0PSF" + struct.pack("<IIII", 0x101, kt, dt, len(entries))
+    for ko, ln, do in idx:
+        out += struct.pack("<HHIII", ko, 0x204, ln, ln, do)
+    return out + keys + data
+
+
+def test_scan_vita_reads_installed_titles(tmp_path):
+    from enrich.library import scan_vita
+    app = tmp_path / "ux0/app/PCSE00005/sce_sys"
+    app.mkdir(parents=True)
+    (app / "param.sfo").write_bytes(_sfo({"TITLE_ID": "PCSE00005", "TITLE": "Street Fighter X Tekken"}))
+    bare = tmp_path / "ux0/app/PCSA00001"
+    bare.mkdir()
+    items = scan_vita(tmp_path)
+    by_id = {i["id"]: i for i in items}
+    assert by_id["vita:PCSE00005"]["title"] == "Street Fighter X Tekken"
+    assert by_id["vita:PCSE00005"]["argv"] == ["Vita3K", "--fullscreen", "-r", "PCSE00005"]
+    assert by_id["vita:PCSA00001"]["title"] == "PCSA00001"
+
+
+def test_scan_vita_missing_root_is_empty(tmp_path):
+    from enrich.library import scan_vita
+    assert scan_vita(None) == [] and scan_vita(tmp_path / "nope") == []

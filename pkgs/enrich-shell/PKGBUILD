@@ -11,7 +11,8 @@ depends=(python python-pysdl2 pyside6 sdl2 libarchive kdialog glib2 qt6-tools
          steam umu-launcher proton-ge-custom-bin
          pcsx2
          libretro-core-info libretro-nestopia libretro-snes9x libretro-genesis-plus-gx
-         libretro-mupen64plus-next libretro-beetle-psx libretro-beetle-psx-hw)
+         libretro-mupen64plus-next libretro-beetle-psx libretro-beetle-psx-hw
+         libretro-gambatte libretro-mgba ppsspp vita3k-bin)
 optdepends=('kdotool: lists running windows in the XMB')
 
 package() {
