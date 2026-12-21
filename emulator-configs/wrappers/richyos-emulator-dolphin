@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# RichyOS native emulator wrapper — Wii / GameCube
+set -euo pipefail
+
+SYSTEM="$1"   # wii | gamecube
+ROM="$2"
+EMU="dolphin-emu"
+SAVE_DIR="$HOME/.local/share/richyos/saves/$SYSTEM"
+mkdir -p "$SAVE_DIR"
+
+exec "$EMU" -e "$ROM" 2>/dev/null

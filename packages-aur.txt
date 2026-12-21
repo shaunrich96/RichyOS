@@ -1,0 +1,29 @@
+# RichyOS - AUR packages (install with paru/yay after base install)
+# Install with: yay -S --needed - < packages-aur.txt
+
+# Proton-GE (community Proton with latest fixes)
+proton-ge-custom-bin
+
+# Epic Games Store launcher
+heroic-games-launcher-bin
+
+# SimpMusic (if not in repos)
+simpmusic-bin
+
+# Black macOS-style cursor theme
+num-circle-cursors-git
+
+# Vita emulator
+vita3k-git
+
+# Original Xbox emulator
+xemu-git
+
+# Android emulator alternative
+waydroid-image
+
+# RetroAchievements standalone client hook
+# (python-based notifier shipped in RichyOS/services)
+
+# Extras
+ttf-ps2-futuristic    # placeholder: install your futuristic PS2-styled font

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# RichyOS native emulator wrapper — Game Boy Advance
+set -euo pipefail
+
+SYSTEM="gba"
+ROM="$1"
+EMU="mgba"
+SAVE_DIR="$HOME/.local/share/richyos/saves/$SYSTEM"
+mkdir -p "$SAVE_DIR"
+
+exec "$EMU" "$ROM" 2>/dev/null
