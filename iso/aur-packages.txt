@@ -10,3 +10,4 @@ proton-ge-custom-bin
 kdotool
 pcsx2
 vita3k-bin
+game-devices-udev

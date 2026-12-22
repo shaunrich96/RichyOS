@@ -1,2 +1,5 @@
-[services][richy-xmb-toggle.desktop]
+[services][richy-search.desktop]
 _launch=Meta+Space
+
+[services][richy-xmb-toggle.desktop]
+_launch=Meta+X

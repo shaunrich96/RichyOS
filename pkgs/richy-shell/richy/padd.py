@@ -10,6 +10,7 @@ from .padmouse import PadMouse, PadState, games_running, running_comms
 
 _BUTTONS = {
     "a": "a", "b": "b", "x": "x", "y": "y", "back": "back", "start": "start", "guide": "guide",
+    "leftshoulder": "leftshoulder", "rightshoulder": "rightshoulder",
     "dpad_up": "up", "dpad_down": "down", "dpad_left": "left", "dpad_right": "right",
 }
 _AXES = ("lx", "ly", "rx", "ry", "lt", "rt")
@@ -40,10 +41,23 @@ class _Keymap(dict):
 def _build_keymap():
     e = _evdev()
     return _Keymap(esc=e.KEY_ESC, enter=e.KEY_ENTER, up=e.KEY_UP, down=e.KEY_DOWN, left=e.KEY_LEFT,
-                   right=e.KEY_RIGHT, meta=e.KEY_LEFTMETA, space=e.KEY_SPACE)
+                   right=e.KEY_RIGHT)
 
 
 KEYMAP = _build_keymap()
+
+# shell actions a controller button can trigger (the programs are single-instance toggles)
+ACTIONS = {"search": ["richy-search", "--toggle"], "xmb": ["richy-xmb", "--toggle"]}
+
+
+def run_action(name: str, popen=subprocess.Popen) -> None:
+    cmd = ACTIONS.get(name)
+    if cmd is None:
+        return
+    try:
+        popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass                                    # program missing: keep the daemon alive
 
 
 class UInputSink:
@@ -85,6 +99,9 @@ class UInputSink:
     def sync(self):
         self.dev.syn()
 
+    def action(self, name):
+        run_action(name)
+
     def notify(self, text):
         try:
             subprocess.Popen(["notify-send", "-a", "RichyOS", "-i", "input-gaming", text],
@@ -94,7 +111,11 @@ class UInputSink:
 
 
 class SdlPads:
-    """Opens every SDL game controller (hotplug aware) and reports their combined state."""
+    """Opens every SDL game controller (hotplug aware) and reports their combined state.
+
+    drain_events() returns [("added"|"removed", controller name)] since the last call, so the daemon can
+    tell the player a pad was found or lost.
+    """
 
     _BTN = ("a", "b", "x", "y", "back", "guide", "start", "leftstick", "rightstick",
             "leftshoulder", "rightshoulder", "dpad_up", "dpad_down", "dpad_left", "dpad_right")
@@ -107,16 +128,26 @@ class SdlPads:
         sdl2.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", b"1")
         sdl2.SDL_Init(sdl2.SDL_INIT_GAMECONTROLLER | sdl2.SDL_INIT_EVENTS)
         load_mappings()
-        self.pads = {}
+        self.pads, self._events = {}, []         # instance id -> (controller handle, name)
         for i in range(sdl2.SDL_NumJoysticks()):
-            self._add(i)
+            self._add(i, announce=False)
 
-    def _add(self, index):
+    def _add(self, index, announce=True):
         s = self.sdl
-        if s.SDL_IsGameController(index):
-            c = s.SDL_GameControllerOpen(index)
-            if c:
-                self.pads[s.SDL_JoystickInstanceID(s.SDL_GameControllerGetJoystick(c))] = c
+        if not s.SDL_IsGameController(index):
+            return
+        c = s.SDL_GameControllerOpen(index)
+        if not c:
+            return
+        iid = s.SDL_JoystickInstanceID(s.SDL_GameControllerGetJoystick(c))
+        if iid in self.pads:
+            s.SDL_GameControllerClose(c)         # SDL re-announces pads we already hold
+            return
+        raw = s.SDL_GameControllerName(c)
+        name = raw.decode(errors="replace") if raw else "Controller"
+        self.pads[iid] = (c, name)
+        if announce:
+            self._events.append(("added", name))
 
     def _pump(self):
         s = self.sdl
@@ -125,15 +156,21 @@ class SdlPads:
             if ev.type == s.SDL_CONTROLLERDEVICEADDED:
                 self._add(ev.cdevice.which)
             elif ev.type == s.SDL_CONTROLLERDEVICEREMOVED:
-                c = self.pads.pop(ev.cdevice.which, None)
-                if c:
-                    s.SDL_GameControllerClose(c)
+                gone = self.pads.pop(ev.cdevice.which, None)
+                if gone:
+                    s.SDL_GameControllerClose(gone[0])
+                    self._events.append(("removed", gone[1]))
+
+    def drain_events(self) -> list:
+        self._pump()
+        out, self._events = self._events, []
+        return out
 
     def read(self) -> PadState:
         s = self.sdl
         self._pump()
         snaps = []
-        for c in self.pads.values():
+        for c, _name in self.pads.values():
             buttons = {n for n in self._BTN
                        if s.SDL_GameControllerGetButton(c, s.SDL_GameControllerGetButtonFromString(n.encode()))}
             ax = lambda name: s.SDL_GameControllerGetAxis(c, s.SDL_GameControllerGetAxisFromString(name)) / 32768.0
@@ -157,7 +194,10 @@ def main() -> int:
         if now >= next_scan:
             mouse.set_suspended(games_running(running_comms()))
             next_scan = now + 2.0
-        mouse.update(pads.read(), now - last, now)
+        state = pads.read()
+        for kind, name in pads.drain_events():
+            sink.notify(f"Controller {'connected' if kind == 'added' else 'disconnected'}: {name}")
+        mouse.update(state, now - last, now)
         last = now
         time.sleep(1.0 / hz)
 

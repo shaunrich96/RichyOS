@@ -1,6 +1,6 @@
 [General]
-count=1
-rules=richy-xmb
+count=2
+rules=richy-xmb,richy-search
 
 [richy-xmb]
 Description=RichyOS XMB overlay
@@ -20,3 +20,24 @@ maximizehoriz=true
 maximizehorizrule=2
 maximizevert=true
 maximizevertrule=2
+
+[richy-search]
+Description=RichyOS Search overlay
+wmclass=richy-search
+wmclassmatch=1
+above=true
+aboverule=2
+noborder=true
+noborderrule=2
+skiptaskbar=true
+skiptaskbarrule=2
+skippager=true
+skippagerrule=2
+skipswitcher=true
+skipswitcherrule=2
+maximizehoriz=true
+maximizehorizrule=2
+maximizevert=true
+maximizevertrule=2
+fsplevel=0
+fsplevelrule=2

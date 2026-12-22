@@ -85,13 +85,16 @@ def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
                 "usr/share/mime/packages/richy.xml", "usr/lib/binfmt.d/richy-exe.conf",
                 "etc/xdg/autostart/richy-xmb.desktop", "usr/share/applications/richy-xmb.desktop",
                 "usr/bin/richy-padmouse", "usr/lib/systemd/user/richy-padmouse.service",
-                "usr/lib/udev/rules.d/71-richy-input.rules", "usr/lib/modules-load.d/richy-uinput.conf"):
+                "usr/lib/udev/rules.d/71-richy-input.rules", "usr/lib/modules-load.d/richy-uinput.conf",
+                "usr/bin/richy-search", "usr/lib/richy/richy/search/engine.py", "usr/lib/richy/richy/search/Main.qml",
+                "usr/share/applications/richy-search.desktop", "etc/xdg/autostart/richy-search.desktop"):
         assert (pkg / rel).exists(), rel
     assert not list(pkg.rglob("__pycache__"))
     deps = meta["DEPENDS"].split()
     for d in ("pyside6", "python-pysdl2", "umu-launcher", "libretro-nestopia", "libretro-snes9x",
               "libretro-genesis-plus-gx", "libretro-mupen64plus-next", "libretro-beetle-psx",
-              "libretro-beetle-psx-hw", "python-evdev", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog"):
+              "libretro-beetle-psx-hw", "python-evdev", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog",
+              "wl-clipboard", "game-devices-udev"):
         assert d in deps, d
     assert "retroarch" not in deps and not any(d.startswith("retroarch") for d in deps)
     first = (pkg / "usr/bin/richy-player").read_text().splitlines()[0]
@@ -115,15 +118,18 @@ def test_richy_desktop_package_contents(tmp_path):
         assert d in deps, d
 
 
-def test_kwin_rule_pins_the_xmb_overlay():
+def test_kwin_rules_pin_the_xmb_and_search_overlays():
     cp = configparser.ConfigParser(interpolation=None, strict=False)
     cp.optionxform = str
     cp.read(DESKTOP / "data/kwinrulesrc")
-    rule = cp["richy-xmb"]
-    assert rule["wmclass"] == "richy-xmb"
-    for key in ("above", "noborder", "skiptaskbar", "skippager", "skipswitcher", "maximizehoriz", "maximizevert"):
-        assert rule[key] == "true" and rule[key + "rule"] == "2", key
-    assert cp["General"]["rules"] == "richy-xmb"
+    assert cp["General"]["rules"] == "richy-xmb,richy-search"
+    for name in ("richy-xmb", "richy-search"):
+        rule = cp[name]
+        assert rule["wmclass"] == name
+        for key in ("above", "noborder", "skiptaskbar", "skippager", "skipswitcher", "maximizehoriz", "maximizevert"):
+            assert rule[key] == "true" and rule[key + "rule"] == "2", (name, key)
+    # a search window that KWin refuses to focus would swallow the keyboard: never apply focus-stealing prevention
+    assert cp["richy-search"]["fsplevel"] == "0" and cp["richy-search"]["fsplevelrule"] == "2"
 
 
 def test_binfmt_registers_exe_with_richy_run():
@@ -131,11 +137,17 @@ def test_binfmt_registers_exe_with_richy_run():
     assert re.fullmatch(r":richy-exe:M::MZ::/usr/bin/richy-run:[A-Z]*", line)
 
 
-def test_sessions_and_toggle_shortcut():
+def test_sessions_and_global_shortcuts():
     console = (DESKTOP / "data/richy-console.desktop").read_text()
     assert "Exec=/usr/bin/richy-session console" in console
     assert "startplasma-wayland" in (DESKTOP / "data/richy-desktop.desktop").read_text()
-    assert "Meta+Space" in (DESKTOP / "data/kglobalshortcutsrc").read_text()
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    cp.read(DESKTOP / "data/kglobalshortcutsrc")
+    assert cp["services][richy-search.desktop"]["_launch"] == "Meta+Space"      # Spotlight's key
+    assert cp["services][richy-xmb-toggle.desktop"]["_launch"] == "Meta+X"
+    assert "Exec=richy-search --toggle" in (SHELL / "data/richy-search.desktop").read_text()
+    assert "Exec=richy-search --background" in (SHELL / "data/richy-search-autostart.desktop").read_text()
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
