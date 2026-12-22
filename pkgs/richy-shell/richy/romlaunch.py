@@ -44,6 +44,66 @@ def _ppsspp_bin() -> str:
     return "PPSSPPSDL"
 
 
+_XBOX_PIECES = (("bootrom_path", "MCPX boot ROM (like mcpx_1.0.bin)"),
+                ("flashrom_path", "flash BIOS (like Complex_4627.bin)"),
+                ("hdd_path", "hard disk image (xbox_hdd.qcow2)"))
+_FLASH_SIZES = (256 * 1024, 512 * 1024, 1024 * 1024)
+
+
+def find_xbox_firmware(xbox_dir: Path) -> dict:
+    """Locate the user's own xemu files in ~/Games/BIOS/xbox by name and size; only the ones found are returned."""
+    found = {}
+    if not xbox_dir.is_dir():
+        return found
+    for p in sorted(xbox_dir.iterdir()):
+        if not p.is_file():
+            continue
+        ext, size = p.suffix.lower(), p.stat().st_size
+        if ext in (".qcow2", ".img"):
+            found.setdefault("hdd_path", str(p))
+        elif ext == ".bin" and (p.name.lower().startswith("mcpx") or size == 512):
+            found.setdefault("bootrom_path", str(p))
+        elif ext in (".bin", ".rom") and size in _FLASH_SIZES:
+            found.setdefault("flashrom_path", str(p))
+    return found
+
+
+def _xemu_native() -> bool:
+    return bool(shutil.which("xemu"))
+
+
+def xemu_config_path(native: bool) -> Path:
+    home = Path.home()
+    if native:
+        return Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "xemu/xemu/xemu.toml"
+    return home / ".var/app/app.xemu.xemu/data/xemu/xemu/xemu.toml"
+
+
+def ensure_xemu_config(toml_path: Path, firmware: dict) -> None:
+    """Point xemu.toml's [sys.files] at the firmware, leaving every other setting alone."""
+    toml_path = Path(toml_path)
+    lines = toml_path.read_text().splitlines() if toml_path.exists() else []
+    want = {k: f"{k} = {json.dumps(v)}" for k, v in firmware.items()}
+    start = next((i for i, l in enumerate(lines) if l.strip() == "[sys.files]"), None)
+    if start is None:
+        lines += ([""] if lines else []) + ["[sys.files]"] + list(want.values())
+    else:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+        body, seen = lines[start + 1:end], set()
+        for i, l in enumerate(body):
+            key = l.split("=", 1)[0].strip()
+            if key in want:
+                body[i] = want[key]
+                seen.add(key)
+        insert_at = len(body)
+        while insert_at > 0 and not body[insert_at - 1].strip():
+            insert_at -= 1
+        body[insert_at:insert_at] = [v for k, v in want.items() if k not in seen]
+        lines[start + 1:end] = body
+    toml_path.parent.mkdir(parents=True, exist_ok=True)
+    toml_path.write_text("\n".join(lines) + "\n")
+
+
 def _vita_title_id(path: Path):
     try:
         for line in path.read_text(errors="ignore").splitlines():
@@ -70,6 +130,16 @@ def build_command(rom, core_dir=None, bios_dir=None) -> list:
         if not _has_ps2_bios(bios_dir):
             raise LaunchError(f"{system.name} games need a BIOS. Copy your own BIOS file into {bios_dir / 'ps2'}.")
         return ["pcsx2-qt", "-batch", "-fullscreen", "--", str(rom)]
+    if sid in ("gamecube", "wii"):             # Dolphin needs no BIOS (it emulates the console firmware)
+        return ["dolphin-emu", "--batch", f"--exec={rom}", "--config=Dolphin.Display.Fullscreen=True"]
+    if sid == "xbox":
+        xbox_dir = bios_dir / "xbox"
+        missing = [label for key, label in _XBOX_PIECES if key not in find_xbox_firmware(xbox_dir)]
+        if missing:
+            raise LaunchError(f"Xbox games need files RichyOS cannot ship. Missing: {', '.join(missing)}. "
+                              f"Copy your own into {xbox_dir}.")
+        base = ["xemu"] if _xemu_native() else ["flatpak", "run", "app.xemu.xemu"]
+        return [*base, "-full-screen", "-dvd_path", str(rom)]
     if sid == "psp":
         return [_ppsspp_bin(), "--fullscreen", str(rom)]
     if sid == "vita":
@@ -107,6 +177,9 @@ def main(argv=None) -> int:
         if cmd[0] == "pcsx2-qt":
             link_pcsx2_bios(default_bios_dir() / "ps2",
                             Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")))
+        elif "-dvd_path" in cmd:                # xemu: keep its config pointed at the user's firmware
+            ensure_xemu_config(xemu_config_path(cmd[0] == "xemu"),
+                               find_xbox_firmware(default_bios_dir() / "xbox"))
     except LaunchError as e:
         report_error(str(e))
         return 1

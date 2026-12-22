@@ -72,7 +72,7 @@ def test_mime_types_cover_every_system():
     tree = ET.parse(SHELL / "data/richy-mime.xml")
     globs = {g.get("pattern") for g in tree.iter("{http://www.freedesktop.org/standards/shared-mime-info}glob")}
     for ext in ("nes", "sfc", "smc", "md", "gen", "z64", "n64", "v64", "cue", "pbp", "chd",
-                "gb", "gbc", "gba", "cso", "vpk", "psvita"):
+                "gb", "gbc", "gba", "cso", "vpk", "psvita", "gcm", "gcz", "rvz", "wia", "ciso", "wbfs", "wad", "xiso"):
         assert f"*.{ext}" in globs, ext
 
 
@@ -93,7 +93,7 @@ def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
     deps = meta["DEPENDS"].split()
     for d in ("pyside6", "python-pysdl2", "umu-launcher", "libretro-nestopia", "libretro-snes9x",
               "libretro-genesis-plus-gx", "libretro-mupen64plus-next", "libretro-beetle-psx",
-              "libretro-beetle-psx-hw", "python-evdev", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog",
+              "libretro-beetle-psx-hw", "python-evdev", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog", "dolphin-emu",
               "wl-clipboard", "game-devices-udev"):
         assert d in deps, d
     assert "retroarch" not in deps and not any(d.startswith("retroarch") for d in deps)
@@ -130,6 +130,16 @@ def test_kwin_rules_pin_the_xmb_and_search_overlays():
             assert rule[key] == "true" and rule[key + "rule"] == "2", (name, key)
     # a search window that KWin refuses to focus would swallow the keyboard: never apply focus-stealing prevention
     assert cp["richy-search"]["fsplevel"] == "0" and cp["richy-search"]["fsplevelrule"] == "2"
+
+
+def test_every_rom_mime_type_opens_with_richy_rom_by_default():
+    ns = "{http://www.freedesktop.org/standards/shared-mime-info}"
+    types = {m.get("type") for m in ET.parse(SHELL / "data/richy-mime.xml").iter(ns + "mime-type")}
+    desktop = (SHELL / "data/richy-rom.desktop").read_text()
+    defaults = (DESKTOP / "data/mimeapps.list").read_text()
+    for t in types:
+        assert t in desktop and f"{t}=richy-rom.desktop" in defaults, t
+    assert {"application/x-richy-rom-gamecube", "application/x-richy-rom-wii", "application/x-richy-rom-xbox"} <= types
 
 
 def test_binfmt_registers_exe_with_richy_run():

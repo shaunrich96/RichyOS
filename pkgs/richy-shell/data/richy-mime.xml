@@ -58,4 +58,20 @@
     <glob weight="80" pattern="*.vpk"/><glob weight="80" pattern="*.psvita"/>
     <icon name="applications-games"/>
   </mime-type>
+  <mime-type type="application/x-richy-rom-gamecube">
+    <comment>Nintendo GameCube game</comment>
+    <glob weight="80" pattern="*.gcm"/><glob weight="80" pattern="*.gcz"/><glob weight="80" pattern="*.ciso"/>
+    <glob weight="80" pattern="*.rvz"/><glob weight="80" pattern="*.wia"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-wii">
+    <comment>Nintendo Wii game</comment>
+    <glob weight="80" pattern="*.wbfs"/><glob weight="80" pattern="*.wad"/>
+    <icon name="applications-games"/>
+  </mime-type>
+  <mime-type type="application/x-richy-rom-xbox">
+    <comment>Xbox game</comment>
+    <glob weight="80" pattern="*.xiso"/>
+    <icon name="applications-games"/>
+  </mime-type>
 </mime-info>

@@ -104,3 +104,90 @@ def test_new_systems_registered_with_cores():
     assert SYSTEMS["gbc"].cores == ("gambatte_libretro.so",)
     assert SYSTEMS["gba"].cores == ("mgba_libretro.so",)
     assert SYSTEMS["psp"].cores == () and SYSTEMS["vita"].cores == ()
+
+
+# ---- GameCube / Wii / Xbox ---------------------------------------------------------------------
+GC_MAGIC = bytes.fromhex("C2339F3D")
+WII_MAGIC = bytes.fromhex("5D1C9EA3")
+
+
+def disc_header(kind):
+    head = bytearray(0x40)
+    head[0:6] = b"GALE01"
+    if kind == "gamecube":
+        head[0x1C:0x20] = GC_MAGIC
+    elif kind == "wii":
+        head[0x18:0x1C] = WII_MAGIC
+    return bytes(head)
+
+
+def put(path, data, at=0, size=None):
+    with open(path, "wb") as f:
+        f.truncate(size or (at + len(data)))
+        f.seek(at)
+        f.write(data)
+    return path
+
+
+@pytest.mark.parametrize("name,expected", [("a.gcm", "gamecube"), ("a.wbfs", "wii"), ("a.wad", "wii"),
+                                           ("a.xiso", "xbox")])
+def test_unambiguous_extensions(tmp_path, name, expected):
+    p = tmp_path / name
+    p.write_bytes(b"x")
+    assert detect_system(p) == expected
+
+
+def test_iso_with_gamecube_or_wii_header_magic(tmp_path):
+    assert detect_system(put(tmp_path / "gc.iso", disc_header("gamecube"))) == "gamecube"
+    assert detect_system(put(tmp_path / "wii.iso", disc_header("wii"))) == "wii"
+
+
+def test_iso_with_xdvdfs_signature_is_xbox_at_either_known_offset(tmp_path):
+    sig = b"MICROSOFT*XBOX*MEDIA"
+    assert detect_system(put(tmp_path / "trimmed.iso", sig, at=0x10000)) == "xbox"
+    assert detect_system(put(tmp_path / "redump.iso", sig, at=0x18310000)) == "xbox"
+
+
+def test_dolphin_sniff_beats_the_ps2_size_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(systems, "_read_system_cnf", lambda path: None)
+    big = put(tmp_path / "big.iso", disc_header("wii"), size=1200 * 1024 * 1024)
+    assert detect_system(big) == "wii"
+
+
+def test_compressed_dolphin_formats_are_read_through_their_wrappers(tmp_path):
+    rvz = put(tmp_path / "w.rvz", b"RVZ\x01" + b"\0" * 0x54 + disc_header("wii"))
+    wia = put(tmp_path / "g.wia", b"WIA\x01" + b"\0" * 0x54 + disc_header("gamecube"))
+    ciso = put(tmp_path / "c.ciso", b"CISO", size=0x8000 + 0x40)
+    put(ciso, disc_header("gamecube"), at=0x8000, size=0x8000 + 0x40)
+    with open(ciso, "r+b") as f:
+        f.write(b"CISO")
+    assert detect_system(rvz) == "wii"
+    assert detect_system(wia) == "gamecube"
+    assert detect_system(ciso) == "gamecube"
+
+
+def test_unreadable_compressed_formats_fall_back_to_folder_hint_then_a_default(tmp_path):
+    d = tmp_path / "wii"
+    d.mkdir()
+    assert detect_system(put(d / "x.gcz", b"junk")) == "wii"
+    assert detect_system(put(tmp_path / "y.gcz", b"junk")) == "gamecube"
+    assert detect_system(put(tmp_path / "z.rvz", b"junk")) == "wii"
+
+
+@pytest.mark.parametrize("folder,expected", [("GameCube", "gamecube"), ("gc", "gamecube"), ("ngc", "gamecube"),
+                                             ("Wii", "wii"), ("xbox", "xbox"), ("Original Xbox", "xbox")])
+def test_folder_names_pick_the_system(tmp_path, folder, expected):
+    d = tmp_path / folder
+    d.mkdir()
+    assert detect_system(put(d / "game.chd", b"x")) == expected
+
+
+def test_new_systems_use_standalone_emulators():
+    for sid in ("gamecube", "wii", "xbox"):
+        assert SYSTEMS[sid].cores == ()
+    assert SYSTEMS["xbox"].name == "Xbox" and SYSTEMS["wii"].name == "Nintendo Wii"
+    assert SYSTEMS["gamecube"].name == "Nintendo GameCube"
+
+
+def test_the_xbox_360_is_not_pretended():
+    assert "xbox360" not in SYSTEMS and detect_system(Path("game.xex")) is None

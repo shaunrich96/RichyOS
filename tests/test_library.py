@@ -111,3 +111,14 @@ def test_scan_vita_reads_installed_titles(tmp_path):
 def test_scan_vita_missing_root_is_empty(tmp_path):
     from richy.library import scan_vita
     assert scan_vita(None) == [] and scan_vita(tmp_path / "nope") == []
+
+
+def test_scan_roms_lists_gamecube_wii_and_xbox_games(tmp_path):
+    for folder, name in (("gamecube", "Wind Waker.gcm"), ("wii", "Mario Galaxy (USA).wbfs"), ("xbox", "Halo.xiso")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / name).write_bytes(b"x")
+    items = {i["title"]: i for i in scan_roms(tmp_path)}
+    assert items["Wind Waker"]["subtitle"] == "Nintendo GameCube"
+    assert items["Mario Galaxy"]["subtitle"] == "Nintendo Wii"
+    assert items["Halo"]["subtitle"] == "Xbox"
+    assert items["Halo"]["argv"] == ["richy-rom", str(tmp_path / "xbox" / "Halo.xiso")]

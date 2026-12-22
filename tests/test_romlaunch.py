@@ -130,3 +130,94 @@ def test_vita_launcher_file_without_id_is_readable_error(tmp_path, cores, bios):
 def test_vpk_opens_vita3k_installer(tmp_path, cores, bios):
     p = rom(tmp_path, "Game.vpk")
     assert build_command(p, cores, bios) == ["Vita3K", str(p)]
+
+
+# ---- GameCube / Wii (Dolphin) and Xbox (xemu) ----------------------------------------------------
+def test_gamecube_and_wii_use_dolphin_batch_mode_fullscreen_without_any_bios(tmp_path, cores, bios):
+    for name in ("g.gcm", "w.wbfs"):
+        cmd = build_command(rom(tmp_path, name), cores, bios)
+        assert cmd == ["dolphin-emu", "--batch", f"--exec={tmp_path / name}",
+                       "--config=Dolphin.Display.Fullscreen=True"]
+
+
+def make_xbox_bios(bios, mcpx="mcpx_1.0.bin", flash="Complex_4627.bin", hdd="xbox_hdd.qcow2"):
+    d = bios / "xbox"
+    d.mkdir(exist_ok=True)
+    if mcpx:
+        (d / mcpx).write_bytes(b"\0" * 512)
+    if flash:
+        (d / flash).write_bytes(b"\0" * 262144)
+    if hdd:
+        (d / hdd).write_bytes(b"QFI\xfb")
+    return d
+
+
+def test_find_xbox_firmware_by_size_and_name_ignores_eeprom(tmp_path):
+    from richy.romlaunch import find_xbox_firmware
+    d = make_xbox_bios(tmp_path)
+    (d / "eeprom.bin").write_bytes(b"\0" * 256)
+    fw = find_xbox_firmware(d)
+    assert fw == {"bootrom_path": str(d / "mcpx_1.0.bin"), "flashrom_path": str(d / "Complex_4627.bin"),
+                  "hdd_path": str(d / "xbox_hdd.qcow2")}
+
+
+def test_find_xbox_firmware_reports_nothing_for_an_empty_or_missing_folder(tmp_path):
+    from richy.romlaunch import find_xbox_firmware
+    assert find_xbox_firmware(tmp_path / "nope") == {}
+    (tmp_path / "xbox").mkdir()
+    assert find_xbox_firmware(tmp_path / "xbox") == {}
+
+
+def test_xbox_without_firmware_names_exactly_the_missing_pieces(tmp_path, cores, bios):
+    make_xbox_bios(bios, mcpx=None, hdd=None)                     # only the flash BIOS is present
+    with pytest.raises(LaunchError) as e:
+        build_command(rom(tmp_path, "halo.xiso"), cores, bios)
+    msg = str(e.value)
+    assert "MCPX boot ROM" in msg and "hard disk image" in msg and "flash BIOS" not in msg
+    assert str(bios / "xbox") in msg
+
+
+def test_xbox_with_no_firmware_folder_at_all_lists_all_three(tmp_path, cores, bios):
+    with pytest.raises(LaunchError) as e:
+        build_command(rom(tmp_path, "halo.xiso"), cores, bios)
+    assert all(w in str(e.value) for w in ("MCPX boot ROM", "flash BIOS", "hard disk image"))
+
+
+def test_xbox_with_firmware_uses_native_xemu_when_installed(tmp_path, cores, bios, monkeypatch):
+    make_xbox_bios(bios)
+    monkeypatch.setattr("shutil.which", lambda n: "/usr/bin/xemu" if n == "xemu" else None)
+    r = rom(tmp_path, "halo.xiso")
+    assert build_command(r, cores, bios) == ["xemu", "-full-screen", "-dvd_path", str(r)]
+
+
+def test_xbox_falls_back_to_the_flatpak_build(tmp_path, cores, bios, monkeypatch):
+    make_xbox_bios(bios)
+    monkeypatch.setattr("shutil.which", lambda n: None)
+    r = rom(tmp_path, "halo.xiso")
+    assert build_command(r, cores, bios) == ["flatpak", "run", "app.xemu.xemu", "-full-screen", "-dvd_path", str(r)]
+
+
+def test_ensure_xemu_config_creates_and_updates_the_files_section(tmp_path):
+    from richy.romlaunch import ensure_xemu_config
+    fw = {"bootrom_path": "/b/mcpx.bin", "flashrom_path": "/b/flash.bin", "hdd_path": "/b/hdd.qcow2"}
+    toml = tmp_path / "data" / "xemu.toml"
+    ensure_xemu_config(toml, fw)
+    import tomllib
+    assert tomllib.loads(toml.read_text())["sys"]["files"] == fw
+    toml.write_text("[display]\nrenderer = 'VULKAN'\n\n[sys.files]\nhdd_path = '/old.qcow2'\nkeep = 'me'\n\n[audio]\nvolume = 1\n")
+    ensure_xemu_config(toml, fw)
+    ensure_xemu_config(toml, fw)                                           # idempotent
+    data = tomllib.loads(toml.read_text())
+    assert data["sys"]["files"] == {**fw, "keep": "me"}
+    assert data["display"]["renderer"] == "VULKAN" and data["audio"]["volume"] == 1
+
+
+def test_main_prepares_xemu_config_before_exec(tmp_path, cores, bios, monkeypatch):
+    make_xbox_bios(bios)
+    monkeypatch.setenv("RICHY_BIOS_DIR", str(bios))
+    monkeypatch.setenv("RICHY_LIBRETRO_DIR", str(cores))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr("shutil.which", lambda n: "/usr/bin/xemu" if n == "xemu" else None)
+    r = rom(tmp_path, "halo.xiso")
+    assert main([str(r), "--dry-run"]) == 0
+    assert (tmp_path / "home/.local/share/xemu/xemu/xemu.toml").exists()
