@@ -1,0 +1,27 @@
+# Maintainer: RichyOS
+# The everyday apps (Steam, Discord, Heroic/Epic, VLC, qBittorrent, Chiaki, SimpMusic), the update timer that keeps
+# them current, and the Android (Waydroid, no Google services) layer. Builds from $startdir.
+pkgname=richy-apps
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='RichyOS apps: launchers, media, downloads, auto-update timer, Android APK support'
+arch=(any)
+url='https://example.invalid/richy-os'
+license=('GPL-3.0-or-later')
+depends=(richy-shell flatpak pacman-contrib steam waydroid simpmusic-bin
+         xdg-desktop-portal-kde xdg-desktop-portal-gtk pipewire pipewire-pulse libnotify polkit)
+optdepends=('paru: lets `richy-update aur` upgrade SimpMusic and other AUR apps (paru-bin on the AUR)')
+install=richy-apps.install
+
+package() {
+  local src="$startdir"
+  for b in richy-update richy-apk; do
+    install -Dm755 "$src/bin/$b" "$pkgdir/usr/bin/$b"
+  done
+  install -Dm644 "$src/data/richy-update.service" "$pkgdir/usr/lib/systemd/system/richy-update.service"
+  install -Dm644 "$src/data/richy-update.timer" "$pkgdir/usr/lib/systemd/system/richy-update.timer"
+  install -Dm644 "$src/data/richy-update-check.service" "$pkgdir/usr/lib/systemd/user/richy-update-check.service"
+  install -Dm644 "$src/data/richy-update-check.timer" "$pkgdir/usr/lib/systemd/user/richy-update-check.timer"
+  install -Dm644 "$src/data/update.conf" "$pkgdir/etc/richy/update.conf"
+  install -Dm644 "$src/data/richy-apk.desktop" "$pkgdir/usr/share/applications/richy-apk.desktop"
+}

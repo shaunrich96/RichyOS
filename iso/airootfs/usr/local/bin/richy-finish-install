@@ -25,7 +25,7 @@ if ! grep -q '^\[richy\]' "$conf"; then
   printf '\n[richy]\nSigLevel = Optional TrustAll\nServer = file:///opt/richy-repo\n' >> "$conf"
 fi
 
-arch-chroot "$target" pacman -Sy --noconfirm --needed richy-desktop richy-hardware
+arch-chroot "$target" pacman -Sy --noconfirm --needed richy-desktop richy-hardware richy-apps
 
 mkdir -p "$target/etc/sddm.conf.d" "$target/var/lib/sddm"
 cat > "$target/etc/sddm.conf.d/richy.conf" <<'CONF'

@@ -37,7 +37,9 @@ class Paths:
                          home / ".var/app/com.valvesoftware.Steam/.local/share/Steam"],
             rom_root=home / "Games/ROMs",
             windows_registry=home / ".local/share/richy/windows.json",
-            app_dirs=[home / ".local/share/applications", Path("/usr/share/applications")],
+            app_dirs=[home / ".local/share/applications", Path("/usr/share/applications"),
+                      Path("/var/lib/flatpak/exports/share/applications"),
+                      home / ".local/share/flatpak/exports/share/applications"],
             vita_root=Path(os.environ.get("RICHY_VITA3K_DIR", home / ".local/share/Vita3K/Vita3K")),
         )
 

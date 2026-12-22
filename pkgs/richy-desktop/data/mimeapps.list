@@ -17,3 +17,4 @@ application/x-ms-dos-executable=richy-run.desktop
 application/vnd.microsoft.portable-executable=richy-run.desktop
 application/x-msdownload=richy-run.desktop
 application/x-msi=richy-run.desktop
+application/vnd.android.package-archive=richy-apk.desktop

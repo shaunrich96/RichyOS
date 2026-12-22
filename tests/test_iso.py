@@ -45,7 +45,7 @@ def make_profile(tmp_path, releng, with_repo=False):
 def test_profile_has_richy_packages_and_name(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
     pk = (p / "packages.x86_64").read_text().split()
-    for want in ("base", "linux", "richy-desktop", "richy-hardware", "archinstall", "firefox", "dolphin"):
+    for want in ("base", "linux", "richy-desktop", "richy-hardware", "richy-apps", "archinstall", "firefox", "dolphin"):
         assert want in pk
     d = (p / "profiledef.sh").read_text()
     assert 'iso_name="richyos"' in d and "RICHYOS" in d
@@ -124,7 +124,7 @@ def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
     conf = (target / "etc/pacman.conf").read_text()
     assert conf.count("[richy]") == 1 and conf.count("[multilib]") == 1 and "#[multilib]" not in conf
     assert (target / "opt/richy-repo/richy.db.tar.zst").exists()
-    assert "pacman -Sy --noconfirm --needed richy-desktop richy-hardware" in log.read_text()
+    assert "pacman -Sy --noconfirm --needed richy-desktop richy-hardware richy-apps" in log.read_text()
     assert "Session=richy-desktop.desktop" in (target / "etc/sddm.conf.d/richy.conf").read_text()
 
 

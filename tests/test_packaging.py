@@ -192,3 +192,100 @@ def test_hardware_meta_package_pulls_laptop_wifi_audio_gpu_and_enables_services(
                  "thermald.service"):
         assert unit in inst
     assert "post_install" in inst
+
+
+# ---- apps, auto-update and Android (richy-apps) ----------------------------------------------------------------
+
+APPS = ROOT / "pkgs/richy-apps"
+
+
+def test_every_pkgs_directory_is_a_real_package():
+    # build.sh loops over pkgs/*/ and runs makepkg in each: a leftover directory without a PKGBUILD breaks `build.sh repo`
+    for d in (ROOT / "pkgs").iterdir():
+        assert (d / "PKGBUILD").is_file(), f"{d.name} has no PKGBUILD"
+
+
+def test_richy_apps_package_contents(tmp_path):
+    pkg, meta = pkg_build(APPS, tmp_path)
+    for rel in ("usr/bin/richy-update", "usr/bin/richy-apk",
+                "usr/lib/systemd/system/richy-update.service", "usr/lib/systemd/system/richy-update.timer",
+                "usr/lib/systemd/user/richy-update-check.service", "usr/lib/systemd/user/richy-update-check.timer",
+                "etc/richy/update.conf", "usr/share/applications/richy-apk.desktop"):
+        assert (pkg / rel).exists(), rel
+    for b in ("richy-update", "richy-apk"):
+        text = (pkg / "usr/bin" / b).read_text()
+        assert text.startswith("#!/usr/bin/python") and "/usr/lib/richy" in text and "sys.exit(main())" in text
+    deps = meta["DEPENDS"].split()
+    for d in ("richy-shell", "flatpak", "pacman-contrib", "steam", "waydroid",
+              "simpmusic-bin", "xdg-desktop-portal-kde", "xdg-desktop-portal-gtk", "pipewire-pulse", "libnotify"):
+        assert d in deps, d
+
+
+def test_richy_update_units_run_the_auto_action_and_retry_when_offline():
+    svc = configparser.ConfigParser(interpolation=None, strict=False)
+    svc.optionxform = str
+    svc.read(APPS / "data/richy-update.service")
+    assert svc["Service"]["Type"] == "oneshot"
+    assert svc["Service"]["ExecStart"] == "/usr/bin/richy-update auto"
+    assert svc["Service"]["Restart"] == "on-failure" and svc["Service"]["RestartSec"]
+    assert svc["Unit"]["StartLimitIntervalSec"] == "0"            # first boot may be offline for a while: keep retrying
+    assert "network-online.target" in svc["Unit"]["After"] and "network-online.target" in svc["Unit"]["Wants"]
+    tm = configparser.ConfigParser(interpolation=None, strict=False)
+    tm.optionxform = str
+    tm.read(APPS / "data/richy-update.timer")
+    assert tm["Timer"]["OnBootSec"] and tm["Timer"]["OnCalendar"] == "daily" and tm["Timer"]["Persistent"] == "true"
+    assert tm["Timer"]["RandomizedDelaySec"]
+    assert tm["Install"]["WantedBy"] == "timers.target"
+    user = configparser.ConfigParser(interpolation=None, strict=False)
+    user.optionxform = str
+    user.read(APPS / "data/richy-update-check.service")
+    assert user["Service"]["ExecStart"] == "/usr/bin/richy-update check --notify"
+
+
+def test_default_update_config_updates_flatpaks_but_never_upgrades_the_base_system_unattended():
+    from richy.updater import load_config
+    text = (APPS / "data/update.conf").read_text()
+    assert "AUTO_FLATPAK=true" in text and "AUTO_SYSTEM=false" in text
+    cfg = load_config(APPS / "data/update.conf")
+    assert cfg.auto_flatpak is True and cfg.auto_system is False
+
+
+def test_apk_files_open_with_richy_apk_by_default():
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    cp.read(APPS / "data/richy-apk.desktop")
+    e = cp["Desktop Entry"]
+    assert e["Exec"] == "richy-apk install %f" and e["MimeType"].startswith("application/vnd.android.package-archive")
+    assert "application/vnd.android.package-archive=richy-apk.desktop" in (DESKTOP / "data/mimeapps.list").read_text()
+
+
+def test_android_uses_the_kernels_built_in_binderfs_not_an_out_of_tree_module():
+    # binder_linux-dkms is broken on Linux 6.13+ and the stock Arch kernel has had binderfs since 6.12.7
+    for f in (APPS / "PKGBUILD", HARDWARE / "PKGBUILD", ROOT / "iso/aur-packages.txt"):
+        text = f.read_text()
+        assert "binder_linux-dkms" not in text and "dkms" not in text.split("depends=")[-1], f
+    assert not list((APPS / "data").glob("*binder*"))
+
+
+def test_apps_install_script_enables_the_update_timer_and_waydroid():
+    text = (APPS / "richy-apps.install").read_text()
+    assert "richy-update.timer" in text and "waydroid-container.service" in text
+
+
+def test_aur_list_has_the_apps_that_arch_does_not_ship():
+    names = [l.strip() for l in (ROOT / "iso/aur-packages.txt").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    for want in ("simpmusic-bin", "paru-bin"):
+        assert want in names, want
+    # waydroid and its python-gbinder dependency are in Arch's own extra repo: building them from the AUR would shadow them
+    assert "waydroid" not in names and "python-gbinder" not in names
+
+
+def test_every_pacman_or_aur_app_in_the_catalog_is_a_package_dependency():
+    from richy import apps
+    deps = " ".join(((APPS / "PKGBUILD").read_text() if (APPS / "PKGBUILD").exists() else "",
+                     (SHELL / "PKGBUILD").read_text(), (DESKTOP / "PKGBUILD").read_text())).split()
+    for a in apps.CATALOG:
+        if a.source in ("pacman", "aur"):
+            assert a.ref in deps or a.ref + ")" in deps, a.ref
+    refs = [a.ref for a in apps.flatpak_apps()]
+    assert refs and len(refs) == len(set(refs)) and all(r.count(".") >= 2 for r in refs)

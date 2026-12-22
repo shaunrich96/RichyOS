@@ -1,0 +1,11 @@
+[Unit]
+Description=RichyOS: daily app updates
+
+[Timer]
+OnBootSec=3min
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

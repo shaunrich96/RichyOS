@@ -1,0 +1,6 @@
+[Unit]
+Description=RichyOS: tell me when AUR apps or system packages have updates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/richy-update check --notify

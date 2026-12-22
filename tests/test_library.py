@@ -122,3 +122,10 @@ def test_scan_roms_lists_gamecube_wii_and_xbox_games(tmp_path):
     assert items["Mario Galaxy"]["subtitle"] == "Nintendo Wii"
     assert items["Halo"]["subtitle"] == "Xbox"
     assert items["Halo"]["argv"] == ["richy-rom", str(tmp_path / "xbox" / "Halo.xiso")]
+
+
+def test_default_app_dirs_include_system_and_user_flatpak_exports():
+    from richy.library import Paths
+    dirs = {str(d) for d in Paths.default().app_dirs}
+    assert "/var/lib/flatpak/exports/share/applications" in dirs
+    assert any(d.endswith(".local/share/flatpak/exports/share/applications") for d in dirs)

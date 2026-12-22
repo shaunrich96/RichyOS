@@ -1,0 +1,11 @@
+[Unit]
+Description=RichyOS: daily update check notification
+
+[Timer]
+OnStartupSec=10min
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

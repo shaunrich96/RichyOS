@@ -1,0 +1,14 @@
+[Unit]
+Description=RichyOS: install and update bundled apps
+Wants=network-online.target
+After=network-online.target
+# the first boot can be offline for a long time (Wi-Fi not set up yet): never give up retrying
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/richy-update auto
+Restart=on-failure
+RestartSec=5min
+Nice=10
+IOSchedulingClass=idle
