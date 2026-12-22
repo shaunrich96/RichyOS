@@ -355,3 +355,20 @@ def test_task_manager_is_packaged_launchable_and_has_its_shortcut(tmp_path):
     cp.optionxform = str
     cp.read(DESKTOP / "data/kglobalshortcutsrc")
     assert cp["services][richy-taskman.desktop"]["_launch"] == "Ctrl+Shift+Esc"
+
+
+def test_file_manager_is_packaged_opens_folders_by_default_and_has_its_shortcut(tmp_path):
+    pkg, meta = pkg_build(SHELL, tmp_path)
+    for rel in ("usr/bin/richy-files", "usr/lib/richy/richy/files/Main.qml", "usr/lib/richy/richy/files/model.py",
+                "usr/lib/richy/richy/files/app.py", "usr/lib/richy/richy/fmt.py",
+                "usr/share/applications/richy-files.desktop"):
+        assert (pkg / rel).exists(), rel
+    assert "from richy.files.app import main" in (pkg / "usr/bin/richy-files").read_text()
+    e = desktop_entry(SHELL / "data/richy-files.desktop")
+    assert e["Exec"] == "richy-files %U" and "FileManager" in e["Categories"] and e["StartupWMClass"] == "richy-files"
+    assert "inode/directory" in e["MimeType"]
+    assert "inode/directory=richy-files.desktop" in (DESKTOP / "data/mimeapps.list").read_text().splitlines()
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    cp.read(DESKTOP / "data/kglobalshortcutsrc")
+    assert cp["services][richy-files.desktop"]["_launch"] == "Meta+E"

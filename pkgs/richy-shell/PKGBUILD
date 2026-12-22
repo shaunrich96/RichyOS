@@ -23,10 +23,10 @@ package() {
   install -d "$pkgdir/usr/lib/richy"
   cp -r "$src/richy" "$pkgdir/usr/lib/richy/"
   find "$pkgdir/usr/lib/richy" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
-  for b in richy-xmb richy-player richy-rom richy-run richy-padmouse richy-search richy-presence richy-achievements richy-taskman; do
+  for b in richy-xmb richy-player richy-rom richy-run richy-padmouse richy-search richy-presence richy-achievements richy-taskman richy-files; do
     install -Dm755 "$src/bin/$b" "$pkgdir/usr/bin/$b"
   done
-  for d in richy-xmb richy-xmb-toggle richy-rom richy-run richy-run-pick richy-search richy-taskman; do
+  for d in richy-xmb richy-xmb-toggle richy-rom richy-run richy-run-pick richy-search richy-taskman richy-files; do
     install -Dm644 "$src/data/$d.desktop" "$pkgdir/usr/share/applications/$d.desktop"
   done
   install -Dm644 "$src/data/richy-xmb-autostart.desktop" "$pkgdir/etc/xdg/autostart/richy-xmb.desktop"
