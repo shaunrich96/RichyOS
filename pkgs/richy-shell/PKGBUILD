@@ -8,7 +8,7 @@ arch=(any)
 url='https://example.invalid/richy-os'
 license=('GPL-3.0-or-later')
 install=richy-shell.install
-depends=(python python-pysdl2 python-evdev pyside6 sdl2 libarchive kdialog glib2 qt6-tools
+depends=(python python-pysdl2 python-evdev python-psutil pyside6 sdl2 libarchive kdialog glib2 qt6-tools
          steam umu-launcher proton-ge-custom-bin wl-clipboard game-devices-udev richy-rcheevos libnotify
          pcsx2
          libretro-core-info libretro-nestopia libretro-snes9x libretro-genesis-plus-gx
@@ -23,10 +23,10 @@ package() {
   install -d "$pkgdir/usr/lib/richy"
   cp -r "$src/richy" "$pkgdir/usr/lib/richy/"
   find "$pkgdir/usr/lib/richy" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
-  for b in richy-xmb richy-player richy-rom richy-run richy-padmouse richy-search richy-presence richy-achievements; do
+  for b in richy-xmb richy-player richy-rom richy-run richy-padmouse richy-search richy-presence richy-achievements richy-taskman; do
     install -Dm755 "$src/bin/$b" "$pkgdir/usr/bin/$b"
   done
-  for d in richy-xmb richy-xmb-toggle richy-rom richy-run richy-run-pick richy-search; do
+  for d in richy-xmb richy-xmb-toggle richy-rom richy-run richy-run-pick richy-search richy-taskman; do
     install -Dm644 "$src/data/$d.desktop" "$pkgdir/usr/share/applications/$d.desktop"
   done
   install -Dm644 "$src/data/richy-xmb-autostart.desktop" "$pkgdir/etc/xdg/autostart/richy-xmb.desktop"

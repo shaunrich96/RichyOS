@@ -3,3 +3,6 @@ _launch=Meta+Space
 
 [services][richy-xmb-toggle.desktop]
 _launch=Meta+X
+
+[services][richy-taskman.desktop]
+_launch=Ctrl+Shift+Esc

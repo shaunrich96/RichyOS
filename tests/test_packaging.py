@@ -332,3 +332,26 @@ def test_shell_package_ships_the_achievements_command_and_needs_the_runtime(tmp_
     assert "sys.exit(main())" in (pkg / "usr/bin/richy-achievements").read_text()
     deps = meta["DEPENDS"].split()
     assert "richy-rcheevos" in deps and "libnotify" in deps
+
+
+def desktop_entry(path: Path):
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    cp.read(path)
+    return cp["Desktop Entry"]
+
+
+def test_task_manager_is_packaged_launchable_and_has_its_shortcut(tmp_path):
+    pkg, meta = pkg_build(SHELL, tmp_path)
+    for rel in ("usr/bin/richy-taskman", "usr/lib/richy/richy/taskman/Main.qml", "usr/lib/richy/richy/taskman/Spark.qml",
+                "usr/lib/richy/richy/taskman/model.py", "usr/lib/richy/richy/taskman/app.py",
+                "usr/share/applications/richy-taskman.desktop"):
+        assert (pkg / rel).exists(), rel
+    assert "from richy.taskman.app import main" in (pkg / "usr/bin/richy-taskman").read_text()
+    assert "python-psutil" in meta["DEPENDS"].split()
+    e = desktop_entry(SHELL / "data/richy-taskman.desktop")
+    assert e["Exec"] == "richy-taskman" and "Monitor" in e["Categories"] and e["StartupWMClass"] == "richy-taskman"
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    cp.read(DESKTOP / "data/kglobalshortcutsrc")
+    assert cp["services][richy-taskman.desktop"]["_launch"] == "Ctrl+Shift+Esc"
