@@ -37,3 +37,16 @@ Plasma over a custom shell; PySide6/QML for the XMB; stdlib Python for library/l
 - Controller as mouse/keyboard everywhere on the desktop (`richy-padmouse`: SDL game controller API in, uinput out), stepping aside while a game runs. Overrides the earlier non-goal "gamepad menu navigation".
 - Hardware: `richy-hardware` meta-package (firmware, Intel/AMD graphics, SOF audio, NetworkManager Wi-Fi, Bluetooth, power management) aimed at the person's Lenovo Slim 7i 14IMH9. NVIDIA proprietary and IPU6 webcam are out of v1.
 - Installer: archinstall plus `richy-finish-install`.
+
+
+## Amendment 2 (2026-12-21 to 2026-12-23, requested by the person)
+- Renamed from "enRichOS" (taken by another company) to **RichyOS**.
+- **Controller**: right stick = pointer, RB/R1 = left click, LB/L1 = right click, A/Cross = confirm, B/Circle = back, identical on Xbox, PlayStation and 8BitDo layouts; Menu/Options/Start opens Spotlight-style search; seamless detection through SDL hot-plug and udev. Supersedes the Amendment 1 mapping.
+- **Search** (`richy-search`): apps, games, ROMs, files, settings, power, calculator and web; `Meta+Space`.
+- **More systems**: GameCube and Wii (Dolphin), original Xbox (xemu; needs the person's own firmware). Xbox 360 is out of scope (no usable emulator).
+- **Apps**: Steam, Epic (Heroic), Discord with voice and screen share, SimpMusic, VLC, qBittorrent, Chiaki. Chiaki is PS4/PS5 *Remote Play* of the person's own console, not PS Plus cloud streaming. Flatpaks update themselves daily; Arch base-system upgrades do not (unattended upgrades can break a gaming setup).
+- **Android**: Waydroid with a vanilla LineageOS image (no Google services); APKs open directly.
+- **RetroAchievements** in the built-in player through the official `rcheevos` library (softcore); console-style popup on unlock. Standalone emulators use their own RetroAchievements settings.
+- **Discord Rich Presence** for built-in, standalone, Steam and Proton games, via our own IPC client; the person must create their own Discord application id.
+- **Task manager** (`richy-taskman`) and **file manager** (`richy-files`), both usable with a controller; ending a task always asks first and core system processes are protected; deleting files only moves them to the trash and nothing is ever overwritten.
+- Still unbuilt/untested here: see the README's "Untested here".
