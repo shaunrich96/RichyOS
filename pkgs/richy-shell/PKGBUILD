@@ -7,6 +7,7 @@ pkgdesc='RichyOS: XMB dock, built-in libretro emulator player, ROM and Windows (
 arch=(any)
 url='https://example.invalid/richy-os'
 license=('GPL-3.0-or-later')
+install=richy-shell.install
 depends=(python python-pysdl2 python-evdev pyside6 sdl2 libarchive kdialog glib2 qt6-tools
          steam umu-launcher proton-ge-custom-bin wl-clipboard game-devices-udev
          pcsx2
@@ -22,7 +23,7 @@ package() {
   install -d "$pkgdir/usr/lib/richy"
   cp -r "$src/richy" "$pkgdir/usr/lib/richy/"
   find "$pkgdir/usr/lib/richy" \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
-  for b in richy-xmb richy-player richy-rom richy-run richy-padmouse richy-search; do
+  for b in richy-xmb richy-player richy-rom richy-run richy-padmouse richy-search richy-presence; do
     install -Dm755 "$src/bin/$b" "$pkgdir/usr/bin/$b"
   done
   for d in richy-xmb richy-xmb-toggle richy-rom richy-run richy-run-pick richy-search; do
@@ -32,6 +33,7 @@ package() {
   install -Dm644 "$src/data/richy-search-autostart.desktop" "$pkgdir/etc/xdg/autostart/richy-search.desktop"
   install -Dm644 "$src/data/richy-mime.xml" "$pkgdir/usr/share/mime/packages/richy.xml"
   install -Dm644 "$src/data/richy-padmouse.service" "$pkgdir/usr/lib/systemd/user/richy-padmouse.service"
+  install -Dm644 "$src/data/richy-presence.service" "$pkgdir/usr/lib/systemd/user/richy-presence.service"
   install -Dm644 "$src/data/71-richy-input.rules" "$pkgdir/usr/lib/udev/rules.d/71-richy-input.rules"
   install -Dm644 "$src/data/richy-uinput.conf" "$pkgdir/usr/lib/modules-load.d/richy-uinput.conf"
   install -Dm644 "$src/data/binfmt-richy-exe.conf" "$pkgdir/usr/lib/binfmt.d/richy-exe.conf"

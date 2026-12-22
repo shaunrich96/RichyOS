@@ -86,6 +86,8 @@ def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
                 "etc/xdg/autostart/richy-xmb.desktop", "usr/share/applications/richy-xmb.desktop",
                 "usr/bin/richy-padmouse", "usr/lib/systemd/user/richy-padmouse.service",
                 "usr/lib/udev/rules.d/71-richy-input.rules", "usr/lib/modules-load.d/richy-uinput.conf",
+                "usr/bin/richy-presence", "usr/lib/systemd/user/richy-presence.service",
+                "usr/lib/richy/richy/presence.py",
                 "usr/bin/richy-search", "usr/lib/richy/richy/search/engine.py", "usr/lib/richy/richy/search/Main.qml",
                 "usr/share/applications/richy-search.desktop", "etc/xdg/autostart/richy-search.desktop"):
         assert (pkg / rel).exists(), rel
@@ -289,3 +291,15 @@ def test_every_pacman_or_aur_app_in_the_catalog_is_a_package_dependency():
             assert a.ref in deps or a.ref + ")" in deps, a.ref
     refs = [a.ref for a in apps.flatpak_apps()]
     assert refs and len(refs) == len(set(refs)) and all(r.count(".") >= 2 for r in refs)
+
+
+# ---- user services must be enabled on an installed system, not only in the live image ---------------------------
+
+def test_shell_package_enables_its_user_services_for_every_user():
+    install = (SHELL / "richy-shell.install").read_text()
+    assert "systemctl --global enable" in install
+    for unit in ("richy-padmouse.service", "richy-presence.service"):
+        assert unit in install
+    assert "install=richy-shell.install" in (SHELL / "PKGBUILD").read_text()
+    for unit in ("richy-padmouse.service", "richy-presence.service"):
+        assert (SHELL / "data" / unit).is_file()
