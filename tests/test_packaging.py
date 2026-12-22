@@ -303,3 +303,32 @@ def test_shell_package_enables_its_user_services_for_every_user():
     assert "install=richy-shell.install" in (SHELL / "PKGBUILD").read_text()
     for unit in ("richy-padmouse.service", "richy-presence.service"):
         assert (SHELL / "data" / unit).is_file()
+
+
+# ---- RetroAchievements runtime (rcheevos) ---------------------------------------------------------------------------
+
+RCHEEVOS = ROOT / "pkgs/richy-rcheevos"
+
+
+def test_rcheevos_package_builds_a_loadable_library_and_ships_its_licence(tmp_path):
+    srcdir, pkgdir = tmp_path / "src", tmp_path / "pkg"
+    srcdir.mkdir(), pkgdir.mkdir()
+    script = 'set -e; startdir="$1"; srcdir="$2"; pkgdir="$3"; cd "$srcdir"; source "$startdir/PKGBUILD"; build; package'
+    out = subprocess.run(["bash", "-c", script, "bash", str(RCHEEVOS), str(srcdir), str(pkgdir)], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-2000:]
+    so = pkgdir / "usr/lib/richy/librcheevos.so"
+    assert so.is_file()
+    from richy import achievements
+    lib = achievements.load_lib(so)
+    assert lib.rc_client_create and lib.rc_libretro_memory_init            # the symbols the player needs
+    assert (pkgdir / "usr/share/licenses/richy-rcheevos/LICENSE").is_file()
+    text = (RCHEEVOS / "PKGBUILD").read_text()
+    assert "arch=(x86_64)" in text and "makedepends=(gcc)" in text
+
+
+def test_shell_package_ships_the_achievements_command_and_needs_the_runtime(tmp_path):
+    pkg, meta = pkg_build(SHELL, tmp_path)
+    assert (pkg / "usr/bin/richy-achievements").is_file() and (pkg / "usr/lib/richy/richy/achievements.py").is_file()
+    assert "sys.exit(main())" in (pkg / "usr/bin/richy-achievements").read_text()
+    deps = meta["DEPENDS"].split()
+    assert "richy-rcheevos" in deps and "libnotify" in deps

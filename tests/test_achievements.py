@@ -1,0 +1,381 @@
+import json
+import os
+import stat
+import threading
+import time
+import urllib.parse
+import wave
+from pathlib import Path
+
+import pytest
+
+from richy import achievements as ra
+from richy.systems import SYSTEMS
+
+
+# ---- a fake retroachievements.org: the answers rcheevos expects, nothing more --------------------------------------
+
+class FakeRA:
+    """Callable with the same shape as achievements.http_post: (url, data, content_type) -> (body, status)."""
+
+    def __init__(self, threshold=10, login_ok=True, game_id=77, down=False):
+        self.threshold, self.login_ok, self.game_id, self.down = threshold, login_ok, game_id, down
+        self.requests = []
+        self.lock = threading.Lock()
+
+    def __call__(self, url, data, content_type="application/x-www-form-urlencoded", timeout=15):
+        if self.down:
+            raise OSError("network is unreachable")
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(data).items()}
+        with self.lock:
+            self.requests.append(q)
+        r = q.get("r")
+        if r == "login2":
+            if not self.login_ok or q.get("p") not in (None, "pw"):
+                body = {"Success": False, "Error": "Invalid user/password combination.", "Code": "invalid_credentials"}
+            else:
+                body = {"Success": True, "User": q["u"], "Token": "tok123", "Score": 10, "SoftcoreScore": 5, "Messages": 0}
+        elif r == "achievementsets":
+            body = {"Success": True, "GameId": self.game_id, "Title": "Fake Quest", "ConsoleId": 7,
+                    "ImageIconUrl": "https://media.retroachievements.org/Images/000001.png", "Sets": [] if not self.game_id else [
+                {"AchievementSetId": 1, "GameId": self.game_id, "Title": "Fake Quest", "Type": "core",
+                 "ImageIconUrl": "https://media.retroachievements.org/Images/000001.png",
+                 "Achievements": [{"ID": 501, "Title": "Warm Up", "Description": "Run for a while", "Flags": 3, "Points": 5,
+                                   "MemAddr": f"0xH0000>={self.threshold}", "Author": "me", "BadgeName": "00234",
+                                   "Created": 1700000000, "Modified": 1700000000, "Type": "", "Rarity": 50.0,
+                                   "RarityHardcore": 20.0,
+                                   "BadgeURL": "https://media.retroachievements.org/Badge/00234.png",
+                                   "BadgeLockedURL": "https://media.retroachievements.org/Badge/00234_lock.png"}],
+                 "Leaderboards": []}]}
+        elif r == "startsession":
+            body = {"Success": True, "Unlocks": [], "HardcoreUnlocks": [], "ServerNow": 1700000100}
+        elif r == "awardachievement":
+            body = {"Success": True, "Score": 20, "SoftcoreScore": 10, "AchievementID": 501, "AchievementsRemaining": 0}
+        else:
+            body = {"Success": True}
+        return json.dumps(body).encode(), 200
+
+    def asked(self, r):
+        with self.lock:
+            return [q for q in self.requests if q.get("r") == r]
+
+
+def counter_memory(box):
+    """The 'emulated RAM': address 0 holds box['frame']."""
+    def read(address, n):
+        if address == 0 and n == 1:
+            return bytes([box["frame"] & 255])
+        return None
+    return read
+
+
+@pytest.fixture
+def rom(tmp_path):
+    p = tmp_path / "Fake Quest.nes"
+    p.write_bytes(b"NES\x1a" + bytes(range(12)) + bytes(512))
+    return p
+
+
+def new_session(rcheevos_lib, http, box, toasts, **kw):
+    return ra.Session(rcheevos_lib, counter_memory(box), http=http, notify=toasts.append, **kw)
+
+
+def run_frames(session, box, n, start=0):
+    for i in range(start, start + n):
+        box["frame"] = i
+        session.frame()
+        time.sleep(0.001)
+
+
+# ---- consoles ----------------------------------------------------------------------------------------------------
+
+def test_every_system_with_a_core_has_a_retroachievements_console_id():
+    for s in SYSTEMS.values():
+        if s.cores:
+            assert ra.CONSOLE_IDS.get(s.id), s.id
+    assert ra.CONSOLE_IDS["nes"] == 7 and ra.CONSOLE_IDS["snes"] == 3 and ra.CONSOLE_IDS["ps1"] == 12
+    assert ra.console_id("gba") == 5 and ra.console_id("xbox") is None
+
+
+# ---- the session: sign in, load a game, see an unlock ----------------------------------------------------------------
+
+def test_signing_in_loading_a_game_and_playing_on_shows_a_console_style_unlock(rcheevos_lib, rom):
+    box, toasts, srv = {"frame": 0}, [], FakeRA(threshold=10)
+    s = new_session(rcheevos_lib, srv, box, toasts)
+    s.start("tester", "tok123", console_id=7, rom_path=str(rom))
+    assert s.wait(lambda: s.ready, timeout=5), s.error
+    assert s.game_title == "Fake Quest" and s.username == "tester"
+    run_frames(s, box, 20)
+    s.wait(lambda: any(t.kind == "achievement" for t in toasts), timeout=5)
+    unlocks = [t for t in toasts if t.kind == "achievement"]
+    assert len(unlocks) == 1
+    t = unlocks[0]
+    assert (t.title, t.body, t.points) == ("Warm Up", "Run for a while", 5)
+    assert t.icon_url.endswith("/Badge/00234.png")
+    s.wait(lambda: srv.asked("awardachievement"), timeout=5)
+    assert srv.asked("awardachievement")[0]["a"] == "501"          # the server is told, so the trophy is really yours
+    assert srv.asked("achievementsets")[0]["m"] and len(srv.asked("achievementsets")[0]["m"]) == 32     # ROM hash
+    s.close()
+
+
+def test_an_achievement_is_announced_once_not_every_frame(rcheevos_lib, rom):
+    box, toasts = {"frame": 0}, []
+    s = new_session(rcheevos_lib, FakeRA(threshold=3), box, toasts)
+    s.start("tester", "tok123", 7, str(rom))
+    s.wait(lambda: s.ready, 5)
+    run_frames(s, box, 60)
+    s.wait(lambda: len([t for t in toasts if t.kind == "achievement"]) >= 1, 5)
+    run_frames(s, box, 60, start=60)
+    assert len([t for t in toasts if t.kind == "achievement"]) == 1
+    s.close()
+
+
+def test_nothing_unlocks_while_the_condition_is_not_met(rcheevos_lib, rom):
+    box, toasts = {"frame": 0}, []
+    s = new_session(rcheevos_lib, FakeRA(threshold=200), box, toasts)
+    s.start("tester", "tok123", 7, str(rom))
+    s.wait(lambda: s.ready, 5)
+    run_frames(s, box, 30)
+    assert [t for t in toasts if t.kind == "achievement"] == []
+    s.close()
+
+
+def test_playing_without_hardcore_by_default_so_save_states_stay_available(rcheevos_lib, rom):
+    box, toasts, srv = {"frame": 0}, [], FakeRA()
+    s = new_session(rcheevos_lib, srv, box, toasts)
+    s.start("tester", "tok123", 7, str(rom))
+    s.wait(lambda: s.ready, 5)
+    assert srv.asked("startsession")[0]["h"] == "0"
+    s.close()
+
+
+def test_an_unknown_game_is_not_an_error_popup(rcheevos_lib, rom):
+    box, toasts = {"frame": 0}, []
+    s = new_session(rcheevos_lib, FakeRA(game_id=0), box, toasts)
+    s.start("tester", "tok123", 7, str(rom))
+    s.wait(lambda: s.finished, 5)
+    assert not s.ready
+    assert [t for t in toasts if t.kind in ("achievement", "error")] == []
+    run_frames(s, box, 5)                      # and the game keeps running
+    s.close()
+
+
+def test_server_unreachable_tells_the_user_once_and_never_raises(rcheevos_lib, rom):
+    box, toasts = {"frame": 0}, []
+    s = new_session(rcheevos_lib, FakeRA(down=True), box, toasts)
+    s.start("tester", "tok123", 7, str(rom))
+    s.wait(lambda: s.finished, 5)
+    run_frames(s, box, 10)
+    assert not s.ready
+    errors = [t for t in toasts if t.kind == "error"]
+    assert len(errors) == 1 and "RetroAchievements" in errors[0].title
+    s.close()
+
+
+def test_a_rejected_token_asks_the_user_to_sign_in_again(rcheevos_lib, rom):
+    box, toasts = {"frame": 0}, []
+    s = new_session(rcheevos_lib, FakeRA(login_ok=False), box, toasts)
+    s.start("tester", "stale", 7, str(rom))
+    s.wait(lambda: s.finished, 5)
+    errors = [t for t in toasts if t.kind == "error"]
+    assert len(errors) == 1 and "richy-achievements login" in errors[0].body
+    s.close()
+
+
+def test_password_sign_in_returns_the_token_and_the_password_never_leaves_the_login_request(rcheevos_lib):
+    srv = FakeRA()
+    s = ra.Session(rcheevos_lib, lambda a, n: None, http=srv, notify=lambda t: None)
+    result = s.login_with_password("tester", "pw")
+    assert result.ok and result.username == "tester" and result.token == "tok123"
+    assert [q["r"] for q in srv.requests if "p" in q] == ["login2"]
+    s.close()
+
+
+def test_wrong_password_reports_the_servers_words(rcheevos_lib):
+    s = ra.Session(rcheevos_lib, lambda a, n: None, http=FakeRA(login_ok=False), notify=lambda t: None)
+    result = s.login_with_password("tester", "nope")
+    assert not result.ok and "Invalid" in result.error and result.token is None
+    s.close()
+
+
+def test_login_with_the_network_down_says_so(rcheevos_lib):
+    s = ra.Session(rcheevos_lib, lambda a, n: None, http=FakeRA(down=True), notify=lambda t: None)
+    result = s.login_with_password("tester", "pw", timeout=5)
+    assert not result.ok and result.error
+    s.close()
+
+
+def test_mastering_a_game_gets_its_own_popup(rcheevos_lib, rom):
+    box, toasts = {"frame": 0}, []
+    s = new_session(rcheevos_lib, FakeRA(threshold=3), box, toasts)
+    s.start("tester", "tok123", 7, str(rom))
+    s.wait(lambda: s.ready, 5)
+    run_frames(s, box, 20)
+    s.wait(lambda: any(t.kind == "mastered" for t in toasts), 5)
+    m = [t for t in toasts if t.kind == "mastered"]
+    assert len(m) == 1 and "Fake Quest" in m[0].title
+    s.close()
+
+
+# ---- credentials ---------------------------------------------------------------------------------------------------
+
+def test_credentials_are_stored_privately_without_the_password(tmp_path):
+    p = tmp_path / "cfg/retroachievements.json"
+    ra.save_credentials(p, "tester", "tok123")
+    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    data = json.loads(p.read_text())
+    assert data["username"] == "tester" and data["token"] == "tok123" and "password" not in data
+    assert ra.load_config(p).username == "tester"
+    ra.clear_credentials(p)
+    assert ra.load_config(p).username is None and ra.load_config(p).token is None
+
+
+def test_config_survives_missing_or_broken_files_and_keeps_other_settings(tmp_path):
+    p = tmp_path / "ra.json"
+    assert ra.load_config(p).token is None and ra.load_config(p).enabled is True
+    p.write_text("{oops")
+    assert ra.load_config(p).token is None
+    p.write_text(json.dumps({"username": "a", "token": "b", "enabled": False, "hardcore": True}))
+    c = ra.load_config(p)
+    assert (c.enabled, c.hardcore) == (False, True)
+    ra.save_credentials(p, "x", "y")
+    assert json.loads(p.read_text())["hardcore"] is True          # signing in again must not reset other settings
+
+
+# ---- popups ---------------------------------------------------------------------------------------------------------
+
+def test_the_popup_shows_the_trophy_title_description_and_points():
+    t = ra.Toast("achievement", "Warm Up", "Run for a while", points=5, icon_url="https://x/Badge/1.png")
+    argv = ra.notify_argv(t, icon="/cache/1.png")
+    assert argv[0] == "notify-send" and "--icon=/cache/1.png" in argv
+    assert "--app-name=RichyOS Achievements" in argv
+    assert any(a.startswith("--expire-time=") for a in argv)
+    text = " ".join(argv)
+    assert "Achievement unlocked" in text and "Warm Up" in text and "Run for a while" in text and "5" in text
+
+
+def test_toaster_downloads_the_badge_once_and_falls_back_to_a_stock_icon(tmp_path):
+    calls, fetched = [], []
+
+    def fetch(url, timeout=3):
+        fetched.append(url)
+        return b"\x89PNG fake"
+
+    toaster = ra.Toaster(run=lambda argv, **kw: calls.append(argv), fetch=fetch, cache_dir=tmp_path, which=lambda n: None,
+                         threaded=False)
+    t = ra.Toast("achievement", "Warm Up", "d", points=5, icon_url="https://media.retroachievements.org/Badge/00234.png")
+    toaster.show(t), toaster.show(t)
+    assert fetched == ["https://media.retroachievements.org/Badge/00234.png"]
+    assert (tmp_path / "00234.png").read_bytes() == b"\x89PNG fake"
+    assert f"--icon={tmp_path / '00234.png'}" in calls[0]
+
+    def broken(url, timeout=3):
+        raise OSError("offline")
+
+    calls.clear()
+    ra.Toaster(run=lambda argv, **kw: calls.append(argv), fetch=broken, cache_dir=tmp_path / "other", which=lambda n: None,
+               threaded=False).show(t)
+    assert calls and any(a.startswith("--icon=") and "/" not in a.split("=", 1)[1] for a in calls[0])
+
+
+def test_badge_urls_cannot_write_outside_the_cache(tmp_path):
+    seen = []
+    toaster = ra.Toaster(run=lambda argv, **kw: None, fetch=lambda url, timeout=3: seen.append(url) or b"x",
+                         cache_dir=tmp_path / "c", which=lambda n: None, threaded=False)
+    toaster.show(ra.Toast("achievement", "t", "b", icon_url="https://evil/Badge/../../../../etc/passwd"))
+    assert not (tmp_path / "etc").exists() and all(p.parent == tmp_path / "c" for p in (tmp_path / "c").glob("*"))
+
+
+def test_the_chime_is_a_valid_short_wav_and_played_with_whatever_player_exists(tmp_path):
+    wav = tmp_path / "chime.wav"
+    ra.make_chime(wav)
+    with wave.open(str(wav)) as w:
+        assert w.getnchannels() == 1 and w.getsampwidth() == 2 and 0.3 < w.getnframes() / w.getframerate() < 1.5
+    calls = []
+    t = ra.Toaster(run=lambda argv, **kw: calls.append(argv), fetch=lambda u, timeout=3: b"x", cache_dir=tmp_path,
+                   which=lambda n: "/usr/bin/pw-play" if n == "pw-play" else None, threaded=False)
+    t.show(ra.Toast("achievement", "t", "b"))
+    assert any(c[0] == "pw-play" and c[-1].endswith("chime.wav") for c in calls)
+
+
+# ---- the command line -----------------------------------------------------------------------------------------------
+
+def test_cli_login_saves_the_token_and_status_logout_work(rcheevos_lib, tmp_path, capsys, monkeypatch):
+    cfg = tmp_path / "ra.json"
+    monkeypatch.setenv("RICHY_RCHEEVOS_LIB", rcheevos_lib)
+    answers = iter(["tester", "pw"])
+    rc = ra.main(["--config", str(cfg), "login"], http=FakeRA(), prompt=lambda label, secret=False: next(answers))
+    assert rc == 0 and "tester" in capsys.readouterr().out
+    assert json.loads(cfg.read_text())["token"] == "tok123" and "pw" not in cfg.read_text()
+    assert ra.main(["--config", str(cfg), "status"]) == 0 and "tester" in capsys.readouterr().out
+    assert ra.main(["--config", str(cfg), "logout"]) == 0
+    assert ra.main(["--config", str(cfg), "status"]) == 0 and "not signed in" in capsys.readouterr().out.lower()
+
+
+def test_cli_failed_login_saves_nothing(rcheevos_lib, tmp_path, capsys, monkeypatch):
+    cfg = tmp_path / "ra.json"
+    monkeypatch.setenv("RICHY_RCHEEVOS_LIB", rcheevos_lib)
+    answers = iter(["tester", "wrong"])
+    rc = ra.main(["--config", str(cfg), "login"], http=FakeRA(login_ok=False), prompt=lambda label, secret=False: next(answers))
+    assert rc != 0 and not cfg.exists() and "Invalid" in capsys.readouterr().err
+
+
+def test_cli_without_the_runtime_library_explains_instead_of_crashing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("RICHY_RCHEEVOS_LIB", str(tmp_path / "missing.so"))
+    rc = ra.main(["--config", str(tmp_path / "ra.json"), "login"], prompt=lambda label, secret=False: "x")
+    assert rc != 0 and "librcheevos" in capsys.readouterr().err
+
+
+# ---- hooking into the built-in player ------------------------------------------------------------------------------
+
+def test_hook_is_only_built_when_signed_in_enabled_and_the_system_is_supported(tmp_path, rcheevos_lib, rom, monkeypatch):
+    monkeypatch.setenv("RICHY_RCHEEVOS_LIB", rcheevos_lib)
+    cfg = tmp_path / "ra.json"
+    assert ra.player_hook(rom, "nes", config_path=cfg) is None                 # not signed in
+    ra.save_credentials(cfg, "tester", "tok123")
+    assert ra.player_hook(rom, "xbox", config_path=cfg) is None                # no cores, no RA console id
+    cfg2 = tmp_path / "ra2.json"
+    cfg2.write_text(json.dumps({"username": "u", "token": "t", "enabled": False}))
+    assert ra.player_hook(rom, "nes", config_path=cfg2) is None                # switched off
+    monkeypatch.setenv("RICHY_RCHEEVOS_LIB", str(tmp_path / "missing.so"))
+    assert ra.player_hook(rom, "nes", config_path=cfg) is None                 # library not installed: play without it
+    monkeypatch.setenv("RICHY_RCHEEVOS_LIB", rcheevos_lib)
+    assert ra.player_hook(rom, "nes", config_path=cfg, http=FakeRA(), notify=lambda t: None) is not None
+
+
+def test_player_reports_a_real_core_unlocking_an_achievement(rcheevos_lib, fakecore, rom, tmp_path):
+    from richy.player.core import Player
+    toasts = []
+    cfg = tmp_path / "ra.json"
+    ra.save_credentials(cfg, "tester", "tok123")
+    os.environ["RICHY_RCHEEVOS_LIB"] = rcheevos_lib
+    try:
+        hook = ra.player_hook(rom, "nes", config_path=cfg, http=FakeRA(threshold=10), notify=toasts.append)
+    finally:
+        del os.environ["RICHY_RCHEEVOS_LIB"]
+    p = Player(fakecore, rom, headless=True, save_dir=tmp_path / "saves", system_dir=tmp_path / "bios", achievements=hook)
+    p.open()
+    try:
+        assert hook.session.wait(lambda: hook.session.ready, 5), hook.session.error
+        for _ in range(30):                       # the fake core's RAM byte 0 counts the frames it has run
+            assert p.step()
+        hook.session.wait(lambda: any(t.kind == "achievement" for t in toasts), 5)
+    finally:
+        p.close()
+    assert [t.title for t in toasts if t.kind == "achievement"] == ["Warm Up"]
+
+
+def test_player_still_runs_when_achievements_are_off(fakecore, rom, tmp_path):
+    from richy.player.core import Player
+    p = Player(fakecore, rom, headless=True, max_frames=5, save_dir=tmp_path / "s", system_dir=tmp_path / "b")
+    assert p.run() == 0 and p.frames == 5
+
+
+def test_player_command_line_asks_for_achievements_only_when_told_the_system(fakecore, rom, tmp_path, monkeypatch):
+    from richy.player import main as player_main
+    seen = []
+    monkeypatch.setattr(ra, "player_hook", lambda rom_path, system_id, **kw: seen.append((str(rom_path), system_id)))
+    common = [str(rom), "--core", fakecore, "--headless", "--frames", "3", "--save-dir", str(tmp_path / "s"),
+              "--system-dir", str(tmp_path / "b")]
+    assert player_main.main(common) == 0 and seen == []
+    assert player_main.main(common + ["--system", "nes"]) == 0 and seen == [(str(rom), "nes")]

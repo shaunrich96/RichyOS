@@ -151,7 +151,7 @@ def build_command(rom, core_dir=None, bios_dir=None) -> list:
         return ["Vita3K", "--fullscreen", "-r", tid]
     for core in system.cores:
         if (core_dir / core).exists():
-            return ["richy-player", "--fullscreen", "--core", str(core_dir / core), str(rom)]
+            return ["richy-player", "--fullscreen", "--system", system.id, "--core", str(core_dir / core), str(rom)]
     raise LaunchError(f"The emulator core {system.cores[0]} for {system.name} is not installed.")
 
 

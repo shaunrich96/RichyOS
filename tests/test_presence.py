@@ -199,7 +199,7 @@ def detect(argvs, steam=None):
 
 
 def test_builtin_player_uses_the_cleaned_rom_name_and_the_system_it_belongs_to():
-    games = detect([["/usr/bin/python", "/usr/bin/richy-player", "--fullscreen", "--core",
+    games = detect([["/usr/bin/python", "/usr/bin/richy-player", "--fullscreen", "--system", "snes", "--core",
                      "/usr/lib/libretro/snes9x_libretro.so", "/home/u/Games/ROMs/snes/Super Metroid (USA) [!].sfc"]])
     assert [(g.name, g.system) for g in games] == [("Super Metroid", "Super Nintendo")]
 

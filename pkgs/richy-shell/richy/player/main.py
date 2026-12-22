@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 
+from .. import achievements
 from .core import Player, PlayerError
 
 
@@ -23,10 +24,13 @@ def main(argv=None) -> int:
     ap.add_argument("--frames", type=int, default=None, help="stop after N frames")
     ap.add_argument("--save-dir")
     ap.add_argument("--system-dir")
+    ap.add_argument("--system", help="system id (nes, snes, ...): turns on RetroAchievements when signed in")
     args = ap.parse_args(argv)
     try:
+        hook = achievements.player_hook(args.rom, args.system) if args.system else None
         return Player(args.core, args.rom, headless=args.headless, max_frames=args.frames,
-                      fullscreen=args.fullscreen, save_dir=args.save_dir, system_dir=args.system_dir).run()
+                      fullscreen=args.fullscreen, save_dir=args.save_dir, system_dir=args.system_dir,
+                      achievements=hook).run()
     except PlayerError as e:
         report_error(str(e))
         return e.code

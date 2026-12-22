@@ -29,7 +29,7 @@ typedef void (*poll_t)(void);
 typedef int16_t (*input_t)(unsigned, unsigned, unsigned, unsigned);
 
 static env_t env; static video_t video; static audio_batch_t audio_batch; static poll_t poll; static input_t input;
-static uint32_t frame; static uint8_t sram[1024]; static uint8_t first_byte; static uint32_t fb[64 * 48];
+static uint32_t frame; static uint8_t sram[1024]; static uint8_t sysram[2048]; static uint8_t first_byte; static uint32_t fb[64 * 48];
 static struct retro_hw_render_callback hw; static bool use_hw;
 typedef void (*glClearColor_t)(float, float, float, float); typedef void (*glClear_t)(unsigned);
 typedef void (*glBindFramebuffer_t)(unsigned, unsigned);
@@ -65,7 +65,7 @@ static void ctx_reset(void) {
 }
 bool retro_load_game(const struct retro_game_info *g) {
     unsigned fmt = 1;
-    frame = 0; memset(sram, 0, sizeof sram); use_hw = false;
+    frame = 0; memset(sram, 0, sizeof sram); memset(sysram, 0, sizeof sysram); use_hw = false;
     if (!env(10, &fmt)) return false;
     first_byte = (g && g->data && g->size) ? ((const uint8_t *)g->data)[0] : 0;
     if (getenv("FAKECORE_HW")) {
@@ -79,8 +79,8 @@ unsigned retro_get_region(void) { return 0; }
 size_t retro_serialize_size(void) { return 4; }
 bool retro_serialize(void *d, size_t n) { if (n < 4) return false; memcpy(d, &frame, 4); return true; }
 bool retro_unserialize(const void *d, size_t n) { if (n < 4) return false; memcpy(&frame, d, 4); return true; }
-void *retro_get_memory_data(unsigned id) { return id == 0 ? sram : NULL; }
-size_t retro_get_memory_size(unsigned id) { return id == 0 ? sizeof sram : 0; }
+void *retro_get_memory_data(unsigned id) { return id == 0 ? (void *)sram : id == 2 ? (void *)sysram : NULL; }
+size_t retro_get_memory_size(unsigned id) { return id == 0 ? sizeof sram : id == 2 ? sizeof sysram : 0; }
 void retro_cheat_reset(void) {}
 void retro_cheat_set(unsigned i, bool e, const char *c) { (void)i; (void)e; (void)c; }
 bool retro_load_game_special(unsigned t, const struct retro_game_info *g, size_t n) { (void)t; (void)g; (void)n; return false; }
@@ -104,5 +104,5 @@ void retro_run(void) {
         for (int i = 0; i < 735; i++) pcm[2 * i] = pcm[2 * i + 1] = (int16_t)(3000 * sin(6.2831853 * 440 * (frame * 735 + i) / 44100.0));
         audio_batch(pcm, 735);
     }
-    sram[0]++; frame++;
+    sram[0]++; sysram[0]++; frame++;
 }

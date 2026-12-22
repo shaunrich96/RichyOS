@@ -14,3 +14,12 @@ def fakecore(tmp_path_factory):
     subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-o", str(out), str(src), "-lm"], check=True)
     return str(out)
 os.environ.setdefault("RICHY_NO_DIALOG", "1")
+
+
+@pytest.fixture(scope="session")
+def rcheevos_lib(tmp_path_factory):
+    """The vendored RetroAchievements runtime, built with the same script the package uses."""
+    out = tmp_path_factory.mktemp("rcheevos") / "librcheevos.so"
+    script = Path(__file__).parent.parent / "third_party" / "build-rcheevos.sh"
+    subprocess.run(["bash", str(script), str(out)], check=True)
+    return str(out)

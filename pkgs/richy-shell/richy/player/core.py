@@ -94,7 +94,7 @@ class Core:
 
 class Player:
     def __init__(self, core_path, rom_path, *, headless=False, max_frames=None, fullscreen=False,
-                 save_dir=None, system_dir=None, capture=False):
+                 save_dir=None, system_dir=None, capture=False, achievements=None):
         self.core_path, self.rom_path = Path(core_path), Path(rom_path)
         self.headless, self.max_frames, self.fullscreen, self.capture = headless, max_frames, fullscreen, capture
         self.save_dir = Path(save_dir or Path.home() / "Games/Saves")
@@ -116,6 +116,7 @@ class Player:
                     L.INPUT_CB(self.inputs.state))      # kept alive for the core's lifetime
         self.error = None
         self._hw_cbs = None
+        self.achievements = achievements        # richy.achievements.PlayerHook or None
 
     # ---- environment callback -------------------------------------------------------------
     def _cstr(self, key, text):
@@ -296,6 +297,8 @@ class Player:
             self.core.set_sram(sram.read_bytes())
         self._frame_dt = 1.0 / (av.timing.fps or 60.0)
         self._next_frame = time.perf_counter()
+        if self.achievements:
+            self.achievements.attach(self.core.lib)
 
     def _open_window(self, av):
         scale = max(1, 720 // max(av.geometry.base_height, 1))
@@ -367,6 +370,8 @@ class Player:
         if self.quit:
             return False
         self.core.lib.retro_run()
+        if self.achievements:
+            self.achievements.frame()
         if self.error:
             raise PlayerError(f"internal error while emulating: {self.error!r}", 3)
         self.video.present(self.aspect)
@@ -392,6 +397,8 @@ class Player:
         if self.core is None:
             return
         try:
+            if self.achievements:
+                self.achievements.close()
             self._write_sram()
             if self.hw and self.hw.context_destroy:
                 self.hw.context_destroy()

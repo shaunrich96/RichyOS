@@ -29,17 +29,21 @@ def rom(tmp_path, name):
     return p
 
 
+def core_of(cmd):
+    return cmd[cmd.index("--core") + 1]
+
+
 def test_snes_command_keeps_path_as_one_arg(tmp_path, cores, bios):
     r = rom(tmp_path, "Pokémon Snap & Co (USA).sfc")
     cmd = build_command(r, cores, bios)
-    assert cmd == ["richy-player", "--fullscreen", "--core", str(cores / "snes9x_libretro.so"), str(r)]
+    assert cmd == ["richy-player", "--fullscreen", "--system", "snes", "--core", str(cores / "snes9x_libretro.so"), str(r)]
 
 
 def test_ps1_prefers_hardware_core_then_falls_back(tmp_path, cores, bios):
     r = rom(tmp_path, "game.cue")
-    assert build_command(r, cores, bios)[3].endswith("mednafen_psx_hw_libretro.so")
+    assert core_of(build_command(r, cores, bios)).endswith("mednafen_psx_hw_libretro.so")
     (cores / "mednafen_psx_hw_libretro.so").unlink()
-    assert build_command(r, cores, bios)[3].endswith("mednafen_psx_libretro.so")
+    assert core_of(build_command(r, cores, bios)).endswith("mednafen_psx_libretro.so")
 
 
 def test_ps1_without_bios_is_a_readable_error(tmp_path, cores):
@@ -97,8 +101,8 @@ def test_game_boy_family_uses_gambatte_and_gba_uses_mgba(tmp_path, cores, bios):
     gb = build_command(rom(tmp_path, "a.gb"), cores, bios)
     gbc = build_command(rom(tmp_path, "b.gbc"), cores, bios)
     gba = build_command(rom(tmp_path, "c.gba"), cores, bios)
-    assert gb[3].endswith("gambatte_libretro.so") and gbc[3].endswith("gambatte_libretro.so")
-    assert gba[3].endswith("mgba_libretro.so")
+    assert core_of(gb).endswith("gambatte_libretro.so") and core_of(gbc).endswith("gambatte_libretro.so")
+    assert core_of(gba).endswith("mgba_libretro.so")
 
 
 def test_psp_uses_standalone_ppsspp(tmp_path, cores, bios, monkeypatch):
