@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="50" viewBox="0 0 300 50">
+  <defs>
+    <linearGradient id="subGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00d2ff" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#0088aa" stop-opacity="0.6"/>
+    </linearGradient>
+  </defs>
+  <text x="150" y="35" text-anchor="middle" font-family="'JetBrains Mono', monospace" 
+        font-size="20" font-weight="400" fill="url(#subGradient)" letter-spacing="4">
+    Arch Linux Gaming OS
+  </text>
+</svg>

@@ -1,0 +1,13 @@
+[Unit]
+Description=Set RichyOS Plymouth theme
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=plymouth-start.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/plymouth-set-default-theme richyos
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

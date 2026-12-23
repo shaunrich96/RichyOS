@@ -1,0 +1,42 @@
+# Maintainer: RichyOS Team
+pkgname=richy-plymouth-theme
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="RichyOS PS2-style Plymouth boot theme"
+arch=(any)
+url="https://github.com/shaunrich96/RichyOS"
+license=(MIT)
+depends=(plymouth)
+makedepends=(librsvg)
+source=("richyos.plymouth" "scripts/richyos.script" "images/particle.svg" "images/richyos_logo.svg" "images/richyos_text.svg" "render_assets.sh")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+build() {
+    cd "$srcdir"
+    chmod +x render_assets.sh
+    ./render_assets.sh
+}
+
+package() {
+    install -d "$pkgdir/usr/share/plymouth/themes/richyos/images"
+    install -d "$pkgdir/usr/share/plymouth/themes/richyos/scripts"
+
+    # Theme config
+    install -m644 "$srcdir/richyos.plymouth" "$pkgdir/usr/share/plymouth/themes/richyos/"
+
+    # Script
+    install -m644 "$srcdir/scripts/richyos.script" "$pkgdir/usr/share/plymouth/themes/richyos/scripts/"
+
+    # Rendered images
+    install -m644 "$srcdir/images/particle.png" "$pkgdir/usr/share/plymouth/themes/richyos/images/" 2>/dev/null || true
+    install -m644 "$srcdir/images/richyos_logo.png" "$pkgdir/usr/share/plymouth/themes/richyos/images/" 2>/dev/null || true
+    install -m644 "$srcdir/images/richyos_text.png" "$pkgdir/usr/share/plymouth/themes/richyos/images/" 2>/dev/null || true
+
+    # Source SVGs (for rebuild)
+    install -m644 "$srcdir/images/particle.svg" "$pkgdir/usr/share/plymouth/themes/richyos/images/"
+    install -m644 "$srcdir/images/richyos_logo.svg" "$pkgdir/usr/share/plymouth/themes/richyos/images/"
+    install -m644 "$srcdir/images/richyos_text.svg" "$pkgdir/usr/share/plymouth/themes/richyos/images/"
+
+    # Systemd service to set theme
+    install -Dm644 "$srcdir/richy-plymouth-theme.service" "$pkgdir/usr/lib/systemd/system/richy-plymouth-theme.service"
+}

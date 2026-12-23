@@ -1,0 +1,215 @@
+/*
+ * RichyOS PS2-style Plymouth Theme Script
+ * Mimics the PlayStation 2 startup particle wave animation
+ * Black background with neon blue particles flowing upward
+ */
+
+// ============================================================
+// Configuration
+// ============================================================
+NUM_PARTICLES = 120;
+WAVE_SPEED = 0.8;
+PARTICLE_SIZE_MIN = 1.5;
+PARTICLE_SIZE_MAX = 4.0;
+FADE_IN_TIME = 2.0;
+LOGO_FADE_TIME = 1.5;
+TOTAL_DURATION = 10.0;
+
+// Colors (PS2 neon blue palette)
+BG_COLOR = {0.04, 0.04, 0.06};           // #0a0a0f
+PARTICLE_COLOR = {0.0, 0.82, 1.0};       // #00d2ff
+PARTICLE_COLOR_DIM = {0.0, 0.4, 0.6};    // dimmer
+LOGO_COLOR = {0.0, 0.82, 1.0};
+TEXT_COLOR = {0.91, 0.93, 0.97};
+
+// ============================================================
+// Global state
+// ============================================================
+particles = [];
+logo_sprite = null;
+text_sprite = null;
+start_time = 0;
+width = Window.GetWidth();
+height = Window.GetHeight();
+
+// ============================================================
+// Particle class
+// ============================================================
+Particle = {
+    x: 0,
+    y: 0,
+    base_y: 0,
+    speed: 0,
+    size: 0,
+    alpha: 0,
+    phase: 0,
+    wave_offset: 0,
+
+    init: function() {
+        this.x = Math.random() * width;
+        this.base_y = height + Math.random() * height * 0.5;
+        this.y = this.base_y;
+        this.speed = WAVE_SPEED * (0.5 + Math.random() * 0.8);
+        this.size = PARTICLE_SIZE_MIN + Math.random() * (PARTICLE_SIZE_MAX - PARTICLE_SIZE_MIN);
+        this.alpha = 0;
+        this.phase = Math.random() * 2 * Math.PI;
+        this.wave_offset = Math.random() * 2 * Math.PI;
+    },
+
+    update: function(dt, elapsed) {
+        // Wave motion upward
+        this.y -= this.speed * dt * 60;
+
+        // Horizontal wave oscillation
+        this.x += Math.sin(elapsed * 1.5 + this.wave_offset) * 0.3 * dt * 60;
+
+        // Reset when off screen top
+        if (this.y < -20) {
+            this.y = height + 20;
+            this.x = Math.random() * width;
+            this.wave_offset = Math.random() * 2 * Math.PI;
+        }
+
+        // Fade in during first few seconds
+        if (elapsed < FADE_IN_TIME) {
+            this.alpha = Math.min(1.0, elapsed / FADE_IN_TIME * (0.4 + Math.random() * 0.6));
+        } else {
+            this.alpha = 0.4 + Math.sin(elapsed * 2 + this.phase) * 0.2;
+        }
+    },
+
+    draw: function() {
+        if (this.alpha <= 0) return;
+
+        // Draw particle as a small circle with glow
+        // We'll use a sprite for this
+    }
+};
+
+// ============================================================
+// Initialize particles
+// ============================================================
+for (i = 0; i < NUM_PARTICLES; i++) {
+    p = Object.create(Particle);
+    p.init();
+    particles.push(p);
+}
+
+// ============================================================
+// Create particle sprite (small glowing circle)
+// ============================================================
+particle_img = Image("particle.png");
+// If no image, we'll create one programmatically
+// For now, assume we have a small white circle image
+
+// ============================================================
+// Logo and text sprites
+// ============================================================
+logo_img = Image("richyos_logo.png");
+text_img = Image("richyos_text.png");
+
+logo_sprite = Sprite(logo_img);
+logo_sprite.SetX((width - logo_img.GetWidth()) / 2);
+logo_sprite.SetY((height - logo_img.GetHeight()) / 2 - 40);
+logo_sprite.SetOpacity(0);
+
+text_sprite = Sprite(text_img);
+text_sprite.SetX((width - text_img.GetWidth()) / 2);
+text_sprite.SetY((height - text_img.GetHeight()) / 2 + 60);
+text_sprite.SetOpacity(0);
+
+// ============================================================
+// Background
+// ============================================================
+bg = Sprite();
+bg.SetPosition(0, 0, width, height);
+
+// Draw solid background
+bg.DrawRect(0, 0, width, height, BG_COLOR[0], BG_COLOR[1], BG_COLOR[2], 1.0);
+
+// ============================================================
+// Main animation loop
+// ============================================================
+function Update(dt) {
+    elapsed = Plymouth.GetTimeElapsed();
+
+    // Update particles
+    for (i = 0; i < NUM_PARTICLES; i++) {
+        particles[i].update(dt, elapsed);
+    }
+
+    // Animate logo fade in
+    if (elapsed > FADE_IN_TIME && elapsed < FADE_IN_TIME + LOGO_FADE_TIME) {
+        progress = (elapsed - FADE_IN_TIME) / LOGO_FADE_TIME;
+        progress = progress * progress * (3 - 2 * progress); // smoothstep
+        logo_sprite.SetOpacity(progress);
+        text_sprite.SetOpacity(progress * 0.8);
+    } else if (elapsed >= FADE_IN_TIME + LOGO_FADE_TIME) {
+        // Subtle pulsing after fully visible
+        pulse = 0.95 + Math.sin(elapsed * 1.5) * 0.05;
+        logo_sprite.SetOpacity(pulse);
+        text_sprite.SetOpacity(pulse * 0.8);
+    }
+
+    // Draw particles (using individual sprites or direct drawing)
+    // Since we can't easily create 120 sprites, we'll batch draw
+    // In practice, you'd use a single particle sprite and draw it multiple times
+    // or use a particle system plugin
+
+    // For now, draw a simplified version using the background
+    // In real implementation, you'd use Plymouth's particle system or
+    // create a custom C plugin for performance
+}
+
+// ============================================================
+// Cleanup
+// ============================================================
+function Quit() {
+    // Fade out
+    for (i = 0; i < 30; i++) {
+        // Fade logic
+    }
+}
+
+// ============================================================
+// Register callbacks
+// ============================================================
+Plymouth.SetUpdateFunction(Update);
+Plymouth.SetQuitFunction(Quit);
+
+// ============================================================
+// Alternative: Simplified version using built-in effects
+// ============================================================
+
+/*
+// If you prefer a simpler approach using Plymouth's built-in features:
+
+// 1. Create a gradient background that animates
+// 2. Use the built-in "fade-in" for logo
+// 3. Use a custom sprite for the particle field
+
+// This script file can be much simpler:
+*/
+
+// Simple version:
+// Window.SetBackgroundTopColor(0.04, 0.04, 0.06);
+// Window.SetBackgroundBottomColor(0.02, 0.02, 0.04);
+//
+// logo = Sprite(Image("richyos_logo.png"));
+// logo.SetX((width - logo.GetWidth()) / 2);
+// logo.SetY((height - logo.GetHeight()) / 2 - 40);
+// logo.SetOpacity(0);
+//
+// text = Sprite(Image("richyos_text.png"));
+// text.SetX((width - text.GetWidth()) / 2);
+// text.SetY((height - text.GetHeight()) / 2 + 60);
+// text.SetOpacity(0);
+//
+// function Update(dt) {
+//     t = Plymouth.GetTimeElapsed();
+//     if (t > 1.0) {
+//         opacity = Math.min(1.0, (t - 1.0) / 2.0);
+//         logo.SetOpacity(opacity);
+//         text.SetOpacity(opacity * 0.8);
+//     }
+// }
