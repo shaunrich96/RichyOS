@@ -92,6 +92,8 @@ flatpak
 git curl wget unzip p7zip unrar bsdtar patch
 tk
 python-pip
+python-pyside6
+python-aiohttp
 sudo
 vim
 nano

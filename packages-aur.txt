@@ -43,3 +43,6 @@ ttf-ps2-futuristic
 
 # PS2-style Plymouth boot theme
 richy-plymouth-theme
+
+# Game Metadata Manager
+richy-metadata
