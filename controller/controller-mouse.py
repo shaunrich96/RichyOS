@@ -18,7 +18,11 @@ and the user must be in the `input` group. Run as the desktop user.
 import os
 import signal
 import sys
+import logging
 from evdev import InputDevice, categorize, ecodes, UInput, AbsInfo
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+logger = logging.getLogger(__name__)
 
 # ---- Controller axis/button mapping (tune per device in /opt/richyos/controller/) ----
 # ABS codes for sticks
@@ -61,14 +65,14 @@ def find_controller():
 def main():
     dev = find_controller()
     if not dev:
-        print("[richyos-controller] no gamepad found; waiting...", flush=True)
+        logger.warning("[richyos-controller] no gamepad found; waiting...")
         return 1
-    print(f"[richyos-controller] using {dev.path} ({dev.name})", flush=True)
+    logger.info(f"[richyos-controller] using {dev.path} ({dev.name})")
 
     try:
         ui = UInput(CAPS, name="richyos-virtual-mouse", vendor=0x1, product=0x1)
     except PermissionError:
-        print("[richyos-controller] permission denied: add user to `input` group or run with sudo", flush=True)
+        logger.error("[richyos-controller] permission denied: add user to `input` group or run with sudo")
         return 1
 
     left_pressed = False
@@ -122,7 +126,7 @@ def main():
     finally:
         try: ui.close()
         except Exception: pass
-        print("[richyos-controller] stopped", flush=True)
+        logger.info("[richyos-controller] stopped")
     return 0
 
 if __name__ == "__main__":

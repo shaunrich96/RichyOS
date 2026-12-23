@@ -6,7 +6,11 @@ local emit hook used by emulators), and shows toast notifications on trophy
 unlock — console-style popups.
 """
 import os, json, time, subprocess, threading
+import logging
 from tkinter import Tk, Label, Toplevel
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+logger = logging.getLogger(__name__)
 
 CONFIG_DIR = os.path.expanduser("~/.local/share/richyos")
 RA_STATE = os.path.join(CONFIG_DIR, "ra.json")
@@ -30,7 +34,7 @@ def login():
     key = getpass.getpass("RetroAchievements API key (from ra.retroachievements.org): ")
     with open(RA_STATE, "w") as f:
         json.dump({"user": user, "apikey": key}, f)
-    print("Saved credentials.")
+    logger.info("Saved credentials.")
 
 def notify(title, msg):
     root = _get_toast_root()
@@ -63,8 +67,8 @@ def poll_loop():
                 if tid and tid not in last:
                     last.add(tid)
                     notify("TROPHY UNLOCKED", f"{data.get('title','')} — {data.get('desc','')}")
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error(f"Error processing trigger: {e}")
 
 if __name__ == "__main__":
     import sys

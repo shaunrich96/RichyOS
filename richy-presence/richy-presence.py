@@ -9,6 +9,7 @@ import time
 import json
 import subprocess
 import threading
+import logging
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -17,6 +18,9 @@ try:
 except ImportError:
     print("pypresence not available. Install with: pip install pypresence")
     sys.exit(1)
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+logger = logging.getLogger(__name__)
 
 # Discord Application ID for RichyOS - load from config
 CONFIG_PATH = os.path.expanduser("~/.config/richy-discord-rpc.json")
@@ -72,10 +76,10 @@ class DiscordRPC:
             self.rpc = pypresence.Presence(self.client_id)
             self.rpc.connect()
             self.connected = True
-            print("[richy-presence] Connected to Discord")
+            logger.info("[richy-presence] Connected to Discord")
             return True
         except Exception as e:
-            print(f"[richy-presence] Failed to connect: {e}")
+            logger.error(f"[richy-presence] Failed to connect: {e}")
             return False
 
     def disconnect(self):
@@ -103,7 +107,7 @@ class DiscordRPC:
             )
             self.last_activity = (state, details)
         except Exception as e:
-            print(f"[richy-presence] Update failed: {e}")
+            logger.error(f"[richy-presence] Update failed: {e}")
             self.connected = False
 
     def clear(self):
@@ -208,13 +212,13 @@ class PresenceDaemon:
 
     def run(self):
         if not self.rpc.connect():
-            print("[richy-presence] Could not connect to Discord, retrying in 30s...")
+            logger.warning("[richy-presence] Could not connect to Discord, retrying in 30s...")
             time.sleep(30)
             if not self.rpc.connect():
                 return
 
         self.running = True
-        print("[richy-presence] Daemon started")
+        logger.info("[richy-presence] Daemon started")
 
         while self.running:
             try:
@@ -239,15 +243,15 @@ class PresenceDaemon:
                             small_text=small_text,
                         )
                         self.last_game = key
-                        print(f"[richy-presence] Now playing: {details} ({game['display']})")
+                        logger.info(f"[richy-presence] Now playing: {details} ({game['display']})")
                 else:
                     if self.last_game:
                         self.rpc.clear()
                         self.last_game = None
-                        print("[richy-presence] Cleared activity")
+                        logger.info("[richy-presence] Cleared activity")
 
             except Exception as e:
-                print(f"[richy-presence] Loop error: {e}")
+                logger.error(f"[richy-presence] Loop error: {e}")
 
             time.sleep(15)
 

@@ -238,6 +238,8 @@ class ArtworkDownloadWorker(QThread):
 # Game Card Widget
 # ============================================================
 
+import urllib.request
+
 class GameCard(QFrame):
     clicked = Signal(object)  # GameMetadata
     
@@ -247,6 +249,7 @@ class GameCard(QFrame):
         self.setFixedSize(200, 280)
         self.setCursor(Qt.PointingHandCursor)
         self._setup_ui()
+        self._load_cover_async()
     
     def _setup_ui(self):
         self.setStyleSheet("""
@@ -284,29 +287,51 @@ class GameCard(QFrame):
             rating_label.setAlignment(Qt.AlignCenter)
             rating_label.setStyleSheet("color: #00d2ff; font-size: 11px;")
             layout.addWidget(rating_label)
-        
-        self._load_cover()
     
-    def _load_cover(self):
+    def _load_cover_async(self):
+        """Load cover image in background thread."""
+        self._cover_loader = CoverLoader(self.metadata)
+        self._cover_loader.finished.connect(self._on_cover_loaded)
+        self._cover_loader.start()
+    
+    def _on_cover_loaded(self, pixmap: QPixmap):
+        if pixmap and not pixmap.isNull():
+            self.cover_label.setPixmap(pixmap.scaled(184, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            self.cover_label.setText("📦")
+            self.cover_label.setStyleSheet("font-size: 48px; color: #8a93a0;")
+
+
+class CoverLoader(QThread):
+    """Background thread for loading cover images."""
+    finished = Signal(QPixmap)
+    
+    def __init__(self, metadata: GameMetadata):
+        super().__init__()
+        self.metadata = metadata
+    
+    def run(self):
+        pixmap = None
+        
         # Try local cover first
         if self.metadata.local_cover and os.path.exists(self.metadata.local_cover):
             pixmap = QPixmap(self.metadata.local_cover)
-            if not pixmap.isNull():
-                self.cover_label.setPixmap(pixmap.scaled(184, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-                return
         
-        # Try cover URL
-        if self.metadata.cover_url:
-            # In real app, download async. For now, placeholder.
-            self.cover_label.setText("📦")
-            self.cover_label.setStyleSheet("font-size: 48px; color: #8a93a0;")
-    
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self.clicked.emit(self.metadata)
-        super().mousePressEvent(event)
+        # Try downloading from URL if no local cover
+        if (not pixmap or pixmap.isNull()) and self.metadata.cover_url:
+            try:
+                import urllib.request
+                data = urllib.request.urlopen(self.metadata.cover_url, timeout=5).read()
+                pixmap = QPixmap()
+                pixmap.loadFromData(data)
+            except Exception:
+                pass
+        
+        self.finished.emit(pixmap if pixmap and not pixmap.isNull() else QPixmap())
 
 
+# ============================================================
+# Artwork Picker Dialog
 # ============================================================
 # Artwork Picker Dialog
 # ============================================================

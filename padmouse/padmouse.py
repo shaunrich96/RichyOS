@@ -10,6 +10,8 @@ Maps gamepad inputs to mouse/keyboard using uinput.
 - Menu/Options -> Meta+Space (Spotlight search)
 - D-pad        -> Arrow keys
 - Left stick   -> Scroll
+- LT/L2        -> Scroll up
+- RT/R2        -> Scroll down
 Works with Xbox, PlayStation, and 8BitDo Ultimate 2C (wired).
 """
 import os
@@ -17,13 +19,17 @@ import sys
 import signal
 import threading
 import time
+import logging
 from pathlib import Path
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+logger = logging.getLogger(__name__)
 
 try:
     import evdev
     from evdev import InputDevice, categorize, ecodes, UInput, AbsInfo, list_devices
 except ImportError:
-    print("evdev not available. Install with: pip install evdev")
+    logger.error("evdev not available. Install with: pip install evdev")
     sys.exit(1)
 
 # Button mappings (ecodes)
@@ -33,9 +39,9 @@ ABS_RY = ecodes.ABS_RY
 # Left stick axes (for scroll)
 ABS_X = ecodes.ABS_X
 ABS_Y = ecodes.ABS_Y
-# Triggers
-ABS_Z = ecodes.ABS_Z      # Left trigger
-ABS_RZ = ecodes.ABS_RZ    # Right trigger
+# Triggers (analog)
+ABS_Z = ecodes.ABS_Z      # Left trigger (LT/L2)
+ABS_RZ = ecodes.ABS_RZ    # Right trigger (RT/R2)
 
 # Face buttons
 BTN_A = ecodes.BTN_SOUTH      # Xbox A / PS Cross
@@ -121,10 +127,10 @@ class PadMouse:
             self.uinput = UInput(UI_CAPS, name="padmouse", vendor=0x1, product=0x1, version=1)
             return True
         except PermissionError:
-            print("Permission denied: user must be in 'input' group or run as root")
+            logger.error("Permission denied: user must be in 'input' group or run as root")
             return False
         except Exception as e:
-            print(f"Failed to create uinput device: {e}")
+            logger.error(f"Failed to create uinput device: {e}")
             return False
 
     def emit_key(self, code, value):
@@ -147,7 +153,7 @@ class PadMouse:
         """Event loop for a single controller."""
         dev = info["device"]
         ctype = info["type"]
-        print(f"[padmouse] Listening on {path} ({info['name']}, type={ctype})")
+        logger.info(f"[padmouse] Listening on {path} ({info['name']}, type={ctype})")
 
         # Button state tracking
         btn_state = {}
@@ -176,6 +182,13 @@ class PadMouse:
                         val = event.value
                         if abs(val) > SCROLL_DEADZONE:
                             self.emit_wheel((val - (SCROLL_DEADZONE if val > 0 else -SCROLL_DEADZONE)) * SCROLL_SPEED / 1000)
+                    # Triggers (analog) -> additional scroll or middle click
+                    elif event.code == ABS_Z:      # Left trigger (LT/L2)
+                        if event.value > SCROLL_DEADZONE:
+                            self.emit_wheel(-(event.value - SCROLL_DEADZONE) * SCROLL_SPEED / 2000)
+                    elif event.code == ABS_RZ:    # Right trigger (RT/R2)
+                        if event.value > SCROLL_DEADZONE:
+                            self.emit_wheel((event.value - SCROLL_DEADZONE) * SCROLL_SPEED / 2000)
 
                 elif event.type == ecodes.EV_KEY:
                     pressed = event.value == 1
@@ -218,14 +231,14 @@ class PadMouse:
         finally:
             with self.lock:
                 self.devices.pop(dev.path, None)
-            print(f"[padmouse] Device disconnected: {path}")
+            logger.info(f"[padmouse] Device disconnected: {path}")
 
     def run(self):
         if not self.open_uinput():
             return 1
 
         self.running = True
-        print("[padmouse] Started")
+        logger.info("[padmouse] Started")
 
         # Initial device scan
         for path, info in self.find_controllers().items():
@@ -252,7 +265,7 @@ class PadMouse:
             self.running = False
             if self.uinput:
                 self.uinput.close()
-            print("[padmouse] Stopped")
+            logger.info("[padmouse] Stopped")
         return 0
 
 def main():

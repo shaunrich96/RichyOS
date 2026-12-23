@@ -23,6 +23,16 @@ BORDER    = "#222a38"
 HOVER     = "#1a2030"
 SYSTEM    = "#ff0055"
 
+# --- Cover art cache ---
+_cover_cache = {}
+
+# --- Preload PIL for cover art ---
+try:
+    from PIL import Image, ImageTk
+    _HAS_PIL = True
+except ImportError:
+    _HAS_PIL = False
+
 APP_NAME = "RichyOS"
 CONFIG_DIR = os.path.expanduser("~/.local/share/richyos")
 GAMES_DIR = os.path.expanduser("~/Games")
@@ -126,26 +136,42 @@ def load_game_metadata(rom_path):
     cache = get_metadata_cache()
     return cache.get(rom_path)
 
-def find_cover_art(rom_path, metadata):
-    """Find cover art path for a game."""
-    # 1. Check metadata local_cover
-    if metadata and metadata.get("local_cover") and os.path.exists(metadata["local_cover"]):
-        return metadata["local_cover"]
-    # 2. Check artwork directory for matching file
-    if metadata and metadata.get("source_id"):
+# --- Cover art helpers ---
+def get_cover_image(meta, size=(48, 60)):
+    """Get cached cover PhotoImage for metadata, loading from disk if needed."""
+    if not _HAS_PIL or not meta:
+        return None
+    
+    # Try to get cover path from metadata
+    cover_path = None
+    if meta.get("local_cover") and os.path.exists(meta["local_cover"]):
+        cover_path = meta["local_cover"]
+    elif meta.get("source_id"):
         for ext in [".png", ".jpg", ".jpeg", ".webp"]:
-            # Try source_id based naming
             for prefix in ["", "cover_", "cover_alt_"]:
-                path = os.path.expanduser(f"~/.local/share/richyos/artwork/covers/{metadata['source_id']}_{prefix}cover{ext}")
+                path = os.path.expanduser(f"~/.local/share/richyos/artwork/covers/{meta['source_id']}_{prefix}cover{ext}")
                 if os.path.exists(path):
-                    return path
-    # 3. Fallback: look for any image matching ROM name
-    rom_name = os.path.splitext(os.path.basename(rom_path))[0]
-    for ext in [".png", ".jpg", ".jpeg", ".webp"]:
-        path = os.path.join(os.path.dirname(rom_path), f"{os.path.splitext(os.path.basename(rom_path))[0]}{ext}")
-        if os.path.exists(path):
-            return path
-    return None
+                    cover_path = path
+                    break
+            if cover_path:
+                break
+    
+    if not cover_path or not os.path.exists(cover_path):
+        return None
+    
+    # Check cache
+    cache_key = (cover_path, size)
+    if cache_key in _cover_cache:
+        return _cover_cache[cache_key]
+    
+    try:
+        img = Image.open(cover_path)
+        img.thumbnail(size, Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(img)
+        _cover_cache[cache_key] = photo
+        return photo
+    except Exception:
+        return None
 
 def scan_games():
     """Return list of (system, name, path, metadata) for ROMs in ~/Games/<system>."""
@@ -500,21 +526,10 @@ class RichyOSShell(tk.Tk):
             # Draw cover art on the left (48x60)
             cover_x = 24
             cover_y = y - 30
-            if meta:
-                cover_path = find_cover_art("", meta)  # path not needed, uses metadata
-                if cover_path and os.path.exists(cover_path):
-                    try:
-                        from PIL import Image, ImageTk
-                        img = Image.open(cover_path)
-                        img.thumbnail((48, 60), Image.Resampling.LANCZOS)
-                        photo = ImageTk.PhotoImage(img)
-                        self.content.create_image(cover_x, cover_y, anchor="nw", image=photo)
-                        # Keep reference to prevent garbage collection
-                        if not hasattr(self, '_cover_images'):
-                            self._cover_images = []
-                        self._cover_images.append(photo)
-                    except Exception:
-                        pass
+            if meta and _HAS_PIL:
+                cover_img = get_cover_image(meta, (48, 60))
+                if cover_img:
+                    self.content.create_image(cover_x, cover_y, anchor="nw", image=cover_img)
             
             # Draw game name
             text_x = cover_x + 58
