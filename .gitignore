@@ -10,3 +10,4 @@ out/
 pkgs/*/pkg/
 pkgs/*/src/
 *.pkg.tar.zst
+venv
