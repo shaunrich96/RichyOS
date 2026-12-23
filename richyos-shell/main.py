@@ -26,6 +26,8 @@ SYSTEM    = "#ff0055"
 APP_NAME = "RichyOS"
 CONFIG_DIR = os.path.expanduser("~/.local/share/richyos")
 GAMES_DIR = os.path.expanduser("~/Games")
+METADATA_CACHE = os.path.join(CONFIG_DIR, "metadata.db")
+ARTWORK_DIR = os.path.expanduser("~/.local/share/richyos/artwork/covers")
 EMULATORS = {
     "nes":     "nestopia",
     "snes":    "snes9x",
@@ -53,9 +55,57 @@ def ensure_dirs():
     for sysname in EMULATORS:
         os.makedirs(os.path.join(GAMES_DIR, sysname), exist_ok=True)
 
+def get_metadata_cache():
+    """Load metadata from SQLite cache."""
+    cache = {}
+    if not os.path.exists(METADATA_CACHE):
+        return cache
+    try:
+        import sqlite3
+        conn = sqlite3.connect(METADATA_CACHE)
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT rom_path, metadata_json FROM metadata").fetchall()
+        for row in rows:
+            try:
+                meta = json.loads(row["metadata_json"])
+                cache[row["rom_path"]] = meta
+            except Exception:
+                pass
+        conn.close()
+    except Exception:
+        pass
+    return cache
+
+def load_game_metadata(rom_path):
+    """Load metadata for a specific ROM from cache."""
+    cache = get_metadata_cache()
+    return cache.get(rom_path)
+
+def find_cover_art(rom_path, metadata):
+    """Find cover art path for a game."""
+    # 1. Check metadata local_cover
+    if metadata and metadata.get("local_cover") and os.path.exists(metadata["local_cover"]):
+        return metadata["local_cover"]
+    # 2. Check artwork directory for matching file
+    if metadata and metadata.get("source_id"):
+        for ext in [".png", ".jpg", ".jpeg", ".webp"]:
+            # Try source_id based naming
+            for prefix in ["", "cover_", "cover_alt_"]:
+                path = os.path.expanduser(f"~/.local/share/richyos/artwork/covers/{metadata['source_id']}_{prefix}cover{ext}")
+                if os.path.exists(path):
+                    return path
+    # 3. Fallback: look for any image matching ROM name
+    rom_name = os.path.splitext(os.path.basename(rom_path))[0]
+    for ext in [".png", ".jpg", ".jpeg", ".webp"]:
+        path = os.path.join(os.path.dirname(rom_path), f"{os.path.splitext(os.path.basename(rom_path))[0]}{ext}")
+        if os.path.exists(path):
+            return path
+    return None
+
 def scan_games():
-    """Return list of (system, name, path) for ROMs in ~/Games/<system>."""
+    """Return list of (system, name, path, metadata) for ROMs in ~/Games/<system>."""
     found = []
+    metadata_cache = get_metadata_cache()
     if not os.path.isdir(GAMES_DIR):
         return found
     for system in os.listdir(GAMES_DIR):
@@ -65,7 +115,9 @@ def scan_games():
         for root, _, files in os.walk(spath):
             for f in sorted(files):
                 if f.lower().endswith(ROM_EXTS):
-                    found.append((system, f, os.path.join(root, f)))
+                    path = os.path.join(root, f)
+                    meta = metadata_cache.get(path)
+                    found.append((system, f, path, meta))
     return found
 
 def launch_emulator(system, path):
@@ -292,8 +344,16 @@ class RichyOSShell(tk.Tk):
         if kind == "games":
             self.content_title = "GAMES"; self.content_icon = "🎮"
             games = scan_games()
-            for system, name, path in games:
-                self.content_items.append((name, "🕹️", lambda s=system, p=path: self.launch_game(s, p)))
+            for system, name, path, meta in games:
+                # Build display label with rating if available
+                display_name = name
+                if meta and meta.get("rating", 0) > 0:
+                    display_name = f"{name}  ★{meta['rating']:.1f}"
+                # Find cover art
+                cover_path = None
+                if meta:
+                    cover_path = find_cover_art(path, meta)
+                self.content_items.append((name, "🕹️", lambda s=system, p=path, m=meta: self.launch_game(s, p, m)))
         elif kind == "apps":
             self.content_title = "APPLICATIONS"; self.content_icon = "📦"
             self.content_items = [
@@ -319,6 +379,7 @@ class RichyOSShell(tk.Tk):
                 ("Controller Mapping", "🕹️", lambda: launch_app(["kitty", "-e", "nano", "/opt/richyos/controller/controller-mouse.py"])),
                 ("RetroAchievements Login", "🏆", lambda: launch_app(["kitty", "-e", "python3", "/opt/richyos/services/retroachievements-notifier.py", "--login"])),
                 ("Google Drive Backup", "☁️", lambda: launch_app(["kitty", "-e", "rclone", "config"])),
+                ("Game Metadata Manager", "🎨", lambda: launch_app(["richy-metadata-ui"])),
                 ("Switch to Desktop Mode", "🖥️", self.switch_to_desktop),
             ]
         self.draw_content()
@@ -335,23 +396,72 @@ class RichyOSShell(tk.Tk):
             self.content.create_text(20, 110, anchor="w", fill=DIMTEXT, font=("JetBrains Mono Nerd Font", 14),
                                      text="No items. Add ROMs to ~/Games/<system>/")
             return
-        item_h = 52
+        item_h = 72  # taller to fit cover art
         y0 = 76
         visible = max(1, (h - y0) // item_h)
         start = max(0, self.content_index - visible // 2)
         start = min(start, max(0, len(self.content_items) - visible))
         for i in range(start, min(start + visible, len(self.content_items))):
-            label, icon, _ = self.content_items[i]
+            label, icon, cb = self.content_items[i]
+            # Get metadata from the callback closure
+            meta = None
+            try:
+                meta = cb.__closure__[2].cell_contents if cb.__closure__ and len(cb.__closure__) > 2 else None
+            except Exception:
+                pass
+            
             y = y0 + (i - start) * item_h + item_h // 2
             sel = (i == self.content_index)
+            
+            # Draw selection background
             if sel:
                 self.content.create_rectangle(10, y - item_h//2 + 4, w - 10, y + item_h//2 - 4,
                                               fill=ACCENT, outline="")
-                self.content.create_text(24, y, anchor="w", fill=BG, font=("JetBrains Mono Nerd Font", 14, "bold"),
-                                         text=f"{icon}  {label}")
+            
+            # Draw cover art on the left (48x60)
+            cover_x = 24
+            cover_y = y - 30
+            if meta:
+                cover_path = find_cover_art("", meta)  # path not needed, uses metadata
+                if cover_path and os.path.exists(cover_path):
+                    try:
+                        from PIL import Image, ImageTk
+                        img = Image.open(cover_path)
+                        img.thumbnail((48, 60), Image.Resampling.LANCZOS)
+                        photo = ImageTk.PhotoImage(img)
+                        self.content.create_image(cover_x, cover_y, anchor="nw", image=photo)
+                        # Keep reference to prevent garbage collection
+                        if not hasattr(self, '_cover_images'):
+                            self._cover_images = []
+                        self._cover_images.append(photo)
+                    except Exception:
+                        pass
+            
+            # Draw game name
+            text_x = cover_x + 58
+            display_name = label
+            if meta and meta.get("rating", 0) > 0:
+                display_name = f"{label}  ★{meta['rating']:.1f}"
+            
+            if sel:
+                self.content.create_text(text_x, y - 10, anchor="w", fill=BG, font=("JetBrains Mono Nerd Font", 13, "bold"),
+                                         text=f"{icon}  {display_name}")
             else:
-                self.content.create_text(24, y, anchor="w", fill=TEXT,
-                                         font=("JetBrains Mono Nerd Font", 13), text=f"{icon}  {label}")
+                self.content.create_text(text_x, y - 10, anchor="w", fill=TEXT,
+                                         font=("JetBrains Mono Nerd Font", 12), text=f"{icon}  {display_name}")
+            
+            # Draw system and rating on second line
+            if meta:
+                system_text = meta.get("system", "").upper()
+                rating_text = f"  ★{meta['rating']:.1f}/100" if meta.get("rating", 0) > 0 else ""
+                meta_text = f"{system_text}{rating_text}"
+                if sel:
+                    self.content.create_text(text_x, y + 12, anchor="w", fill=BG, font=("JetBrains Mono Nerd Font", 10),
+                                             text=meta_text)
+                else:
+                    self.content.create_text(text_x, y + 12, anchor="w", fill=DIMTEXT,
+                                             font=("JetBrains Mono Nerd Font", 10), text=meta_text)
+            
         self.content.create_text(w - 24, y0 + 16, anchor="e", fill=ACCENT_DIM,
                                  font=("JetBrains Mono Nerd Font", 14), text=f"{self.content_index+1}/{len(self.content_items)}")
         self.content.bind_all("<Up>", lambda e: (self.content_move(-1), "break")[1] if False else "break")
@@ -381,12 +491,13 @@ class RichyOSShell(tk.Tk):
             b.pack(side="left", padx=8, pady=20)
 
     # ---------- actions ----------
-    def launch_game(self, system, path):
+    def launch_game(self, system, path, meta=None):
         ok, err = launch_emulator(system, path)
         if not ok:
             messagebox.showerror("Emulator error", err)
         else:
-            self.toast(f"Launching {os.path.basename(path)}")
+            name = meta.get("name") if meta else os.path.basename(path)
+            self.toast(f"Launching {name}")
 
     def pick_exe(self):
         path = filedialog.askopenfilename(filetypes=[("Windows executables", "*.exe"), ("All files", "*")])
@@ -411,9 +522,12 @@ class RichyOSShell(tk.Tk):
         q = self.search_entry.get().lower()
         self.search_results.delete(0, "end")
         matches = []
-        for system, name, path in scan_games():
+        for system, name, path, meta in scan_games():
             if q in name.lower() or q in system.lower():
-                matches.append((f"{name} ({system})", lambda s=system, p=path: self.launch_game(s, p)))
+                display = f"{name} ({system})"
+                if meta and meta.get("rating", 0) > 0:
+                    display = f"{name} ★{meta['rating']:.1f} ({system})"
+                matches.append((display, lambda s=system, p=path, m=meta: self.launch_game(s, p, m)))
         apps = [
             ("Steam", lambda: launch_app(["steam"])),
             ("Heroic / Epic", lambda: launch_app(["heroic"])),

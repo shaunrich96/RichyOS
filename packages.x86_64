@@ -94,6 +94,7 @@ tk
 python-pip
 python-pyside6
 python-aiohttp
+python-pillow
 sudo
 vim
 nano
