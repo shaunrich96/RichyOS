@@ -809,7 +809,6 @@ class ROMScanner:
         "nds": [".nds"],
         "wii": [".wbfs", ".wbf1", ".iso"],
         "gamecube": [".iso", ".gcm", ".ciso"],
-        "nds": [".nds"],
         "xbox": [".iso", ".xbe"],
     }
     

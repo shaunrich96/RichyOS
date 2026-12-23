@@ -57,7 +57,7 @@ EMULATORS = {
     "xbox":    "xemu",
 }
 ROM_EXTS = (".nes", ".sfc", ".smc", ".gen", ".md", ".n64", ".v64", ".z64",
-            ".iso", ".bin", ".cue", ".gb", ".gbc", ".gba", ".nds", ".iso",
+            ".iso", ".bin", ".cue", ".gb", ".gbc", ".gba", ".nds",
             ".cso", ".wbfs", ".wbf1", ".wad", ".elf", ".dol", ".apk")
 
 def ensure_dirs():
@@ -96,7 +96,7 @@ def record_play(rom_path, system, game_name):
         conn.commit()
         conn.close()
     except Exception as e:
-        print(f"Failed to record play history: {e}")
+        logger.error(f"Failed to record play history: {e}")
 
 def get_recently_played(limit=10):
     """Get recently played games, most recent first."""
