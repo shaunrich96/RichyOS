@@ -27,6 +27,7 @@ APP_NAME = "RichyOS"
 CONFIG_DIR = os.path.expanduser("~/.local/share/richyos")
 GAMES_DIR = os.path.expanduser("~/Games")
 METADATA_CACHE = os.path.join(CONFIG_DIR, "metadata.db")
+PLAY_HISTORY_DB = os.path.join(CONFIG_DIR, "play_history.db")
 ARTWORK_DIR = os.path.expanduser("~/.local/share/richyos/artwork/covers")
 EMULATORS = {
     "nes":     "nestopia",
@@ -55,26 +56,70 @@ def ensure_dirs():
     for sysname in EMULATORS:
         os.makedirs(os.path.join(GAMES_DIR, sysname), exist_ok=True)
 
-def get_metadata_cache():
-    """Load metadata from SQLite cache."""
-    cache = {}
-    if not os.path.exists(METADATA_CACHE):
-        return cache
+def get_play_history_db():
+    """Initialize and return play history database connection."""
+    conn = sqlite3.connect(PLAY_HISTORY_DB)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS play_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rom_path TEXT NOT NULL,
+            system TEXT NOT NULL,
+            game_name TEXT NOT NULL,
+            launched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            play_duration INTEGER DEFAULT 0
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_rom_path ON play_history(rom_path)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_launched_at ON play_history(launched_at DESC)")
+    conn.commit()
+    return conn
+
+def record_play(rom_path, system, game_name):
+    """Record a game launch in play history."""
     try:
-        import sqlite3
-        conn = sqlite3.connect(METADATA_CACHE)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute("SELECT rom_path, metadata_json FROM metadata").fetchall()
-        for row in rows:
-            try:
-                meta = json.loads(row["metadata_json"])
-                cache[row["rom_path"]] = meta
-            except Exception:
-                pass
+        conn = get_play_history_db()
+        conn.execute(
+            "INSERT INTO play_history (rom_path, system, game_name) VALUES (?, ?, ?)",
+            (rom_path, system, game_name)
+        )
+        conn.commit()
         conn.close()
+    except Exception as e:
+        print(f"Failed to record play history: {e}")
+
+def get_recently_played(limit=10):
+    """Get recently played games, most recent first."""
+    try:
+        conn = get_play_history_db()
+        rows = conn.execute("""
+            SELECT rom_path, system, game_name, launched_at,
+                   COUNT(*) as play_count,
+                   MAX(launched_at) as last_played
+            FROM play_history
+            GROUP BY rom_path
+            ORDER BY last_played DESC
+            LIMIT ?
+        """, (limit,)).fetchall()
+        conn.close()
+        return [dict(row) for row in rows]
     except Exception:
-        pass
-    return cache
+        return []
+
+def get_jump_back_in():
+    """Get the single most recently played game for 'Jump Back In'."""
+    try:
+        conn = get_play_history_db()
+        row = conn.execute("""
+            SELECT rom_path, system, game_name, launched_at
+            FROM play_history
+            ORDER BY launched_at DESC
+            LIMIT 1
+        """).fetchone()
+        conn.close()
+        return dict(row) if row else None
+    except Exception:
+        return None
 
 def load_game_metadata(rom_path):
     """Load metadata for a specific ROM from cache."""
@@ -343,6 +388,40 @@ class RichyOSShell(tk.Tk):
         self.content_index = 0
         if kind == "games":
             self.content_title = "GAMES"; self.content_icon = "🎮"
+            
+            # Jump Back In - single most recent game
+            jump_back = get_jump_back_in()
+            if jump_back:
+                meta = load_game_metadata(jump_back["rom_path"])
+                self.content_items.append((
+                    f"⏮  Jump Back In: {jump_back['game_name']}",
+                    "⏮",
+                    lambda p=jump_back["rom_path"], s=jump_back["system"], m=load_game_metadata(jump_back["rom_path"]): self.launch_game(s, p, m)
+                ))
+                # Add separator
+                self.content_items.append(("", "────────", lambda: None))
+            
+            # Recently Played
+            recent = get_recently_played(limit=8)
+            if recent:
+                self.content_items.append(("🕐  Recently Played", "🕐", lambda: None))
+                for game in recent:
+                    if jump_back and game["rom_path"] == jump_back["rom_path"]:
+                        continue  # Skip duplicate of jump back in
+                    meta = load_game_metadata(game["rom_path"])
+                    display = f"  {game['game_name']} ({game['system'].upper()})"
+                    if meta and meta.get("rating", 0) > 0:
+                        display += f"  ★{meta['rating']:.1f}"
+                    self.content_items.append((
+                        display,
+                        "🎮",
+                        lambda p=game["rom_path"], s=game["system"], m=load_game_metadata(game["rom_path"]): self.launch_game(s, p, m)
+                    ))
+                # Add separator
+                self.content_items.append(("", "────────", lambda: None))
+            
+            # All Games by System
+            self.content_title = "GAMES"; self.content_icon = "🎮"
             games = scan_games()
             for system, name, path, meta in games:
                 # Build display label with rating if available
@@ -473,12 +552,22 @@ class RichyOSShell(tk.Tk):
 
     def content_move(self, step):
         if not self.content_items: return
-        self.content_index = (self.content_index + step) % len(self.content_items)
+        # Skip non-selectable items (separators/headers)
+        new_index = (self.content_index + step) % len(self.content_items)
+        # If landing on a non-selectable item, keep moving
+        while self.content_items[new_index][0] == "" or self.content_items[new_index][0].startswith("🕐") or self.content_items[new_index][0].startswith("  "):
+            new_index = (new_index + step) % len(self.content_items)
+            if new_index == self.content_index:  # Full loop, no valid items
+                break
+        self.content_index = new_index
         self.draw_content()
 
     def content_activate(self):
         if not self.content_items: return
-        _, _, cb = self.content_items[self.content_index]
+        label, _, cb = self.content_items[self.content_index]
+        # Skip non-selectable items
+        if label == "" or label.startswith("🕐") or label.startswith("  "):
+            return
         cb()
 
     # ---------- dock ----------
@@ -498,6 +587,8 @@ class RichyOSShell(tk.Tk):
         else:
             name = meta.get("name") if meta else os.path.basename(path)
             self.toast(f"Launching {name}")
+            # Record play history
+            record_play(path, system, name)
 
     def pick_exe(self):
         path = filedialog.askopenfilename(filetypes=[("Windows executables", "*.exe"), ("All files", "*")])
