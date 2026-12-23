@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=RichyOS Discord Rich Presence
+GenericName=Discord Rich Presence
+Comment=Discord Rich Presence daemon for games
+Exec=richy-presence
+Icon=discord
+Type=Application
+Categories=System;Network;
+NoDisplay=true

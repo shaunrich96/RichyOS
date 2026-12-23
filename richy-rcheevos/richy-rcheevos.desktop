@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=RichyOS RetroAchievements
+GenericName=RetroAchievements
+Comment=Sign in to RetroAchievements and track achievements
+Exec=richy-rcheevos --login
+Icon=trophy-gold
+Type=Application
+Categories=Game;System;
+Terminal=true

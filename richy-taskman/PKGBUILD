@@ -1,0 +1,17 @@
+# Maintainer: RichyOS Team
+pkgname=richy-taskman
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="RichyOS Task Manager - System stats and process management"
+arch=(any)
+url="https://github.com/shaunrich96/RichyOS"
+license=(MIT)
+depends=(python python-pyside6 python-psutil)
+source=("richy-taskman.py" "qml/TaskManager.qml" "richy-taskman.desktop")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+    install -Dm755 "$srcdir/richy-taskman.py" "$pkgdir/usr/bin/richy-taskman"
+    install -Dm644 "$srcdir/qml/TaskManager.qml" "$pkgdir/usr/share/richy-taskman/TaskManager.qml"
+    install -Dm644 "$srcdir/richy-taskman.desktop" "$pkgdir/usr/share/applications/richy-taskman.desktop"
+}

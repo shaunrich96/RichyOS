@@ -1,0 +1,13 @@
+[Unit]
+Description=Flatpak Auto-Update Timer
+Documentation=https://github.com/shaunrich96/RichyOS
+Requires=network-online.target
+After=network-online.target
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target

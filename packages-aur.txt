@@ -1,29 +1,42 @@
-# RichyOS - AUR packages (install with paru/yay after base install)
-# Install with: yay -S --needed - < packages-aur.txt
+# RichyOS AUR packages (built during ISO creation or installed post-install)
+# These packages are not in official Arch repos
 
-# Proton-GE (community Proton with latest fixes)
+# WhiteSur KDE theme (macOS-like desktop)
+whitesur-kde-theme-git
+whitesur-icon-theme-git
+whitesur-cursor-theme-git
+kvantum-theme-whitesur-git
+
+# Proton-GE custom builds
 proton-ge-custom-bin
 
-# Epic Games Store launcher
+# Gaming launchers
 heroic-games-launcher-bin
 
-# SimpMusic (if not in repos)
+# PS5 Remote Play
+chiaki-ng
+
+# Music
 simpmusic-bin
 
-# Black macOS-style cursor theme
-num-circle-cursors-git
+# Android (Waydroid dependencies)
+python-gbinder
+libgbinder
 
-# Vita emulator
-vita3k-git
+# RetroAchievements (rcheevos library - built from source)
+# rcheevos is built from source in richy-rcheevos package
+
+# Cursors
+num-circle-cursors-git
 
 # Original Xbox emulator
 xemu-git
 
-# Android emulator alternative
-waydroid-image
+# Controller support
+game-devices-udev
 
-# RetroAchievements standalone client hook
-# (python-based notifier shipped in RichyOS/services)
+# Vita emulator (if needed)
+vita3k-git
 
-# Extras
-ttf-ps2-futuristic    # placeholder: install your futuristic PS2-styled font
+# Futuristic font
+ttf-ps2-futuristic

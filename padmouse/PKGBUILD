@@ -1,0 +1,17 @@
+# Maintainer: RichyOS Team
+pkgname=padmouse
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="RichyOS Controller-as-Mouse Daemon"
+arch=(any)
+url="https://github.com/shaunrich96/RichyOS"
+license=(MIT)
+depends=(python python-evdev)
+source=("padmouse.py" "padmouse.service" "99-padmouse.rules")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+    install -Dm755 "$srcdir/padmouse.py" "$pkgdir/usr/bin/padmouse"
+    install -Dm644 "$srcdir/padmouse.service" "$pkgdir/usr/lib/systemd/user/padmouse.service"
+    install -Dm644 "$srcdir/99-padmouse.rules" "$pkgdir/usr/lib/udev/rules.d/99-padmouse.rules"
+}

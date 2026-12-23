@@ -1,0 +1,20 @@
+# Maintainer: RichyOS Team
+pkgname=richy-theme
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="RichyOS Black + Neon Blue Theme (WhiteSur hybrid) for KDE Plasma"
+arch=(any)
+url="https://github.com/shaunrich96/RichyOS"
+license=(MIT)
+depends=(plasma-workspace kvantum)
+optdepends=('whitesur-kde-theme-git: WhiteSur KDE theme from AUR'
+            'whitesur-icon-theme-git: WhiteSur icon theme from AUR'
+            'num-circle-cursors-git: Black macOS-style cursors from AUR'
+            'kvantum-theme-whitesur-git: WhiteSur Kvantum theme')
+source=("RichyOSDark.colors" "kdeglobals")
+sha256sums=('SKIP' 'SKIP')
+
+package() {
+    install -Dm644 "$srcdir/RichyOSDark.colors" "$pkgdir/usr/share/color-schemes/RichyOSDark.colors"
+    install -Dm644 "$srcdir/kdeglobals" "$pkgdir/etc/xdg/kdeglobals"
+}

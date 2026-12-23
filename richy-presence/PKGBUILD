@@ -1,0 +1,17 @@
+# Maintainer: RichyOS Team
+pkgname=richy-presence
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="RichyOS Discord Rich Presence Daemon"
+arch=(any)
+url="https://github.com/shaunrich96/RichyOS"
+license=(MIT)
+depends=(python python-pypresence)
+source=("richy-presence.py" "richy-presence.desktop" "richy-presence.service")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+    install -Dm755 "$srcdir/richy-presence.py" "$pkgdir/usr/bin/richy-presence"
+    install -Dm644 "$srcdir/richy-presence.desktop" "$pkgdir/usr/share/applications/richy-presence.desktop"
+    install -Dm644 "$srcdir/richy-presence.service" "$pkgdir/usr/lib/systemd/user/richy-presence.service"
+}

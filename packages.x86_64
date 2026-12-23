@@ -27,7 +27,7 @@ iwd
 wpa_supplicant
 dialog
 
-# Display (live env + GPU drivers for Lenovo laptops)
+# Display (live env + GPU drivers for laptops)
 xorg-server
 xorg-xinit
 mesa
@@ -51,6 +51,7 @@ bluez
 bluez-utils
 blueman
 python-evdev
+kdotool
 
 # RichyOS gaming stack (live environment)
 steam
@@ -76,19 +77,30 @@ plasma plasma-discover konsole dolphin kate sddm
 qt5-wayland qt6-wayland gtk3 gtk4 lxappearance
 xdg-desktop-portal-kde xdg-desktop-portal-gtk
 
-# Apps
-discord vlc qbittorrent simp-music chiaki obs-studio firefox chromium
+# Apps (native packages)
+discord vlc qbittorrent obs-studio firefox chromium
 rclone timeshift
+tk
+python-pip
+python-pyside6
+python-psutil
+python-pypresence
+python-evdev
+flatpak
 
 # Build / system tools
 git curl wget unzip p7zip unrar bsdtar patch
 tk
 python-pip
-
-# Misc useful live tools
 sudo
 vim
 nano
 less
 which
 systemd
+
+# Misc useful live tools
+htop
+btop
+lsof
+strace

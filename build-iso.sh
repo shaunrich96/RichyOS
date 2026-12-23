@@ -18,6 +18,7 @@ echo "[build-iso] Creating archiso profile at $PROFILE_DIR"
 mkdir -p "$PROFILE_DIR/airootfs/opt/richyos"
 mkdir -p "$PROFILE_DIR/airootfs/etc/skel"
 mkdir -p "$PROFILE_DIR/airootfs/etc/systemd/system"
+mkdir -p "$PROFILE_DIR/airootfs/etc/systemd/user"
 mkdir -p "$PROFILE_DIR/airootfs/usr/local/bin"
 mkdir -p "$PROFILE_DIR/grub"
 mkdir -p "$PROFILE_DIR/syslinux"
@@ -26,10 +27,19 @@ mkdir -p "$PROFILE_DIR/efiboot/loader/entries"
 # --- Copy archiso profile configs ---
 cp "$RICHYOS_SRC/profiledef.sh" "$PROFILE_DIR/"
 cp "$RICHYOS_SRC/packages.x86_64" "$PROFILE_DIR/"
+cp "$RICHYOS_SRC/packages-aur.txt" "$PROFILE_DIR/"
 cp "$RICHYOS_SRC/pacman.conf" "$PROFILE_DIR/"
 cp -r "$RICHYOS_SRC/configs/grub/"* "$PROFILE_DIR/grub/"
 cp -r "$RICHYOS_SRC/configs/syslinux/"* "$PROFILE_DIR/syslinux/"
 cp -r "$RICHYOS_SRC/configs/efiboot/"* "$PROFILE_DIR/efiboot/"
+
+# --- Copy RichyOS packages (for building in chroot) ---
+mkdir -p "$PROFILE_DIR/airootfs/opt/richyos/packages"
+for pkg in richy-search padmouse richy-theme richy-taskman richy-files richy-rcheevos richy-presence enrich-hardware; do
+    if [ -d "$RICHYOS_SRC/$pkg" ]; then
+        cp -r "$RICHYOS_SRC/$pkg" "$PROFILE_DIR/airootfs/opt/richyos/packages/"
+    fi
+done
 
 # --- Copy RichyOS stack into the live-image root ---
 cp -r "$RICHYOS_SRC/"* "$PROFILE_DIR/airootfs/opt/richyos/"
@@ -57,4 +67,4 @@ echo ""
 echo "This produces out/richyos.iso. Flash it to USB:"
 echo "  sudo dd if=out/richyos.iso of=/dev/sdX bs=4M status=progress conv=fsync"
 echo ""
-echo "Then boot the USB on your Lenovo and run: sudo richyos-install"
+echo "Then boot the USB on your laptop and run: sudo richyos-install"
