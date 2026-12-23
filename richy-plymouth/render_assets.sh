@@ -26,9 +26,9 @@ if [ "$CONVERT" = "rsvg-convert" ]; then
     rsvg-convert -w 400 -h 120 "$SRC_DIR/richyos_logo.svg" -o "$OUT_DIR/richyos_logo.png"
     rsvg-convert -w 300 -h 50 "$SRC_DIR/richyos_text.svg" -o "$OUT_DIR/richyos_text.png"
 else
-    inkscape -w 32 -h 32 "$SRC_DIR/particle.svg" -o "$OUT_DIR/particle.png"
-    inkscape -w 400 -h 120 "$SRC_DIR/richyos_logo.svg" -o "$OUT_DIR/richyos_logo.png"
-    inkscape -w 300 -h 50 "$SRC_DIR/richyos_text.svg" -o "$OUT_DIR/richyos_text.png"
+    inkscape --export-type=png -w 32 -h 32 "$SRC_DIR/particle.svg" -o "$OUT_DIR/particle.png"
+    inkscape --export-type=png -w 400 -h 120 "$SRC_DIR/richyos_logo.svg" -o "$OUT_DIR/richyos_logo.png"
+    inkscape --export-type=png -w 300 -h 50 "$SRC_DIR/richyos_text.svg" -o "$OUT_DIR/richyos_text.png"
 fi
 
 echo "Done. Assets in $OUT_DIR:"

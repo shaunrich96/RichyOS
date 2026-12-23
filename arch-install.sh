@@ -106,7 +106,7 @@ copy_richyos() {
   if [[ -d /RichyOS ]]; then SRC=/RichyOS; elif [[ -d ~/RichyOS ]]; then SRC=~/RichyOS; elif [[ -d $HOME/RichyOS ]]; then SRC=$HOME/RichyOS; fi
   if [[ -z "$SRC" ]]; then
     log "RichyOS repo not found; cloning (needs network)"
-    arch-chroot /mnt git clone https://github.com/USERNAME/RichyOS.git /mnt/opt/richyos || true
+    arch-chroot /mnt git clone https://github.com/shaunrich96/RichyOS.git /mnt/opt/richyos || true
   else
     cp -r "$SRC"/* /mnt/opt/richyos/ 2>/dev/null || true
   fi

@@ -130,9 +130,14 @@ class MetadataProvider(ABC):
         self.session: Optional[aiohttp.ClientSession] = None
         self.rate_limit = 0.1  # seconds between requests
         self.last_request = 0
+        self.max_retries = 3
+        self.base_retry_delay = 1.0  # seconds
     
     async def __aenter__(self):
-        self.session = aiohttp.ClientSession()
+        # Use a single session with connection pooling
+        connector = aiohttp.TCPConnector(limit=10, limit_per_host=5)
+        timeout = aiohttp.ClientTimeout(total=30)
+        self.session = aiohttp.ClientSession(connector=connector, timeout=timeout)
         return self
     
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -155,6 +160,21 @@ class MetadataProvider(ABC):
         if elapsed < self.rate_limit:
             await asyncio.sleep(self.rate_limit - elapsed)
         self.last_request = asyncio.get_event_loop().time()
+    
+    async def _request_with_retry(self, request_func, *args, **kwargs):
+        """Execute request with exponential backoff retry."""
+        last_exception = None
+        for attempt in range(self.max_retries):
+            try:
+                return await request_func(*args, **kwargs)
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                last_exception = e
+                if attempt < self.max_retries - 1:
+                    delay = self.base_retry_delay * (2 ** attempt)
+                    await asyncio.sleep(delay)
+                else:
+                    raise
+        raise last_exception
     
     def _normalize_name(self, name: str) -> str:
         """Normalize game name for matching."""
@@ -207,28 +227,30 @@ class IGDBProvider(MetadataProvider):
         self.client_secret = config.get("igdb_client_secret", "") if config else ""
         self.access_token = ""
         self.token_expires = 0
+        self._token_lock = asyncio.Lock()
     
     def get_name(self) -> str:
         return "igdb"
     
     async def _get_token(self):
-        if self.access_token and asyncio.get_event_loop().time() < self.token_expires:
-            return
-        
-        if not self.client_id or not self.client_secret:
-            raise ValueError("IGDB credentials not configured")
-        
-        url = "https://id.twitch.tv/oauth2/token"
-        data = {
-            "client_id": self.client_id,
-            "client_secret": self.client_secret,
-            "grant_type": "client_credentials"
-        }
-        
-        async with self.session.post(url, data=data) as resp:
-            data = await resp.json()
-            self.access_token = data["access_token"]
-            self.token_expires = asyncio.get_event_loop().time() + data["expires_in"] - 60
+        async with self._token_lock:
+            if self.access_token and asyncio.get_event_loop().time() < self.token_expires:
+                return
+            
+            if not self.client_id or not self.client_secret:
+                raise ValueError("IGDB credentials not configured")
+            
+            url = "https://id.twitch.tv/oauth2/token"
+            data = {
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "grant_type": "client_credentials"
+            }
+            
+            async with self.session.post(url, data=data) as resp:
+                data = await resp.json()
+                self.access_token = data["access_token"]
+                self.token_expires = asyncio.get_event_loop().time() + data["expires_in"] - 60
     
     async def search(self, query: str, system: str = "") -> List[GameMetadata]:
         await self._get_token()
@@ -259,12 +281,15 @@ class IGDBProvider(MetadataProvider):
         
         url = "https://api.igdb.com/v4/games"
         
-        try:
+        async def _do_request():
             async with self.session.post(url, headers=headers, data=query_str) as resp:
                 if resp.status != 200:
                     logging.error(f"IGDB search failed: {resp.status}")
                     return []
-                data = await resp.json()
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_request)
         except Exception as e:
             logging.error(f"IGDB request error: {e}")
             return []
@@ -362,11 +387,14 @@ class TheGamesDBProvider(MetadataProvider):
         
         url = f"{self.BASE_URL}/Games/ByGameName"
         
-        try:
+        async def _do_request():
             async with self.session.get(url, params=params) as resp:
                 if resp.status != 200:
                     return []
-                data = await resp.json()
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_request)
         except Exception as e:
             logging.error(f"TheGamesDB error: {e}")
             return []
@@ -463,11 +491,14 @@ class SteamGridDBProvider(MetadataProvider):
         # Search for game
         url = f"{self.BASE_URL}/search/autocomplete/{query}"
         
-        try:
+        async def _do_search():
             async with self.session.get(url, headers=headers) as resp:
                 if resp.status != 200:
                     return []
-                data = await resp.json()
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_search)
         except Exception:
             return []
         
@@ -509,14 +540,18 @@ class SteamGridDBProvider(MetadataProvider):
     
     async def _get_grids(self, game_id: int, headers: Dict) -> List[Dict]:
         url = f"{self.BASE_URL}/grids/game/{game_id}"
-        try:
+        
+        async def _do_request():
             async with self.session.get(url, headers=headers) as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     return data.get("data", [])
+                return []
+        
+        try:
+            return await self._request_with_retry(_do_request)
         except Exception:
-            pass
-        return []
+            return []
 
 
 # ============================================================
@@ -549,11 +584,14 @@ class MobyGamesProvider(MetadataProvider):
         
         url = f"{self.BASE_URL}/games"
         
-        try:
+        async def _do_request():
             async with self.session.get(url, params=params) as resp:
                 if resp.status != 200:
                     return []
-                data = await resp.json()
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_request)
         except Exception:
             return []
         
@@ -918,23 +956,31 @@ class ArtworkDownloader:
         return metadata
     
     async def _download(self, url: str, subdir: str, game_id: str, name: str) -> Optional[str]:
-        """Download single image."""
-        try:
-            ext = Path(url).suffix or ".jpg"
-            filename = f"{game_id}_{name}{ext}"
-            path = self.artwork_dir / subdir / filename
-            
-            if path.exists():
-                return str(path)
-            
-            async with aiohttp.ClientSession() as session:
-                async with session.get(url) as resp:
-                    if resp.status == 200:
-                        data = await resp.read()
-                        path.write_bytes(data)
-                        return str(path)
-        except Exception as e:
-            logging.error(f"Download failed for {url}: {e}")
+        """Download single image with retry."""
+        for attempt in range(3):
+            try:
+                ext = Path(url).suffix or ".jpg"
+                filename = f"{game_id}_{name}{ext}"
+                path = self.artwork_dir / subdir / filename
+                
+                if path.exists():
+                    return str(path)
+                
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(url) as resp:
+                        if resp.status == 200:
+                            data = await resp.read()
+                            path.write_bytes(data)
+                            return str(path)
+                return None
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                if attempt < 2:
+                    await asyncio.sleep(1 * (2 ** attempt))
+                else:
+                    logging.error(f"Download failed for {url}: {e}")
+            except Exception as e:
+                logging.error(f"Download failed for {url}: {e}")
+                break
         return None
 
 

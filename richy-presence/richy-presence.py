@@ -18,8 +18,22 @@ except ImportError:
     print("pypresence not available. Install with: pip install pypresence")
     sys.exit(1)
 
-# Discord Application ID for RichyOS
+# Discord Application ID for RichyOS - load from config
+CONFIG_PATH = os.path.expanduser("~/.config/richy-discord-rpc.json")
 CLIENT_ID = "1061332767136374805"  # Replace with actual RichyOS Discord app ID
+
+def load_client_id():
+    global CLIENT_ID
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH) as f:
+                config = json.load(f)
+                if "client_id" in config:
+                    CLIENT_ID = config["client_id"]
+        except Exception:
+            pass
+
+load_client_id()
 
 # Emulator process -> display name mapping
 EMULATOR_MAP = {

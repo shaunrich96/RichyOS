@@ -4,14 +4,30 @@ RichyOS Discord Rich Presence broadcaster.
 Detects running games (Steam/Proton, Wine .exe, standalone emulators) and
 updates Discord activity via pypresence (pip install pypresence).
 """
-import os, time, subprocess
+import os, time, subprocess, sys
 try:
     from pypresence import Presence
 except ImportError:
     print("pip install pypresence", file=sys.stderr)
     raise
 
+# Load from config, fallback to default
+CONFIG_PATH = os.path.expanduser("~/.config/richy-discord-rpc.json")
 CLIENT_ID = "1061332767136374805"  # public RichyOS app id; replace with your own
+
+def load_client_id():
+    global CLIENT_ID
+    if os.path.exists(CONFIG_PATH):
+        try:
+            import json
+            with open(CONFIG_PATH) as f:
+                config = json.load(f)
+                if "client_id" in config:
+                    CLIENT_ID = config["client_id"]
+        except Exception:
+            pass
+
+load_client_id()
 
 EMULATOR_LABELS = {
     "nestopia": "NES", "snes9x": "SNES", "genesis-plus-gx": "Sega Genesis",
