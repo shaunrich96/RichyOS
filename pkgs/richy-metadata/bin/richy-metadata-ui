@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""The richy-metadata window: browse your games, pick cover art, edit details."""
+import sys
+
+sys.path.insert(0, "/usr/lib/richy-metadata")
+from ui import main  # noqa: E402
+
+if __name__ == "__main__":
+    main()

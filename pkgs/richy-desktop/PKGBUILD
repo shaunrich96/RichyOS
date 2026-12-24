@@ -11,7 +11,8 @@ depends=(richy-shell plasma-desktop plasma-workspace kwin sddm gamescope steam q
          pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager plasma-nm bluez
          whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor ttf-orbitron ttf-exo-2
          xdg-desktop-portal-kde noto-fonts
-         konsole dolphin kate spectacle firefox kdotool)   # terminal, files, browser; kdotool feeds the XMB 'Running' row
+         konsole dolphin kate spectacle firefox kdotool
+         richy-metadata)   # terminal, files, browser; kdotool feeds the XMB 'Running' row; richy-metadata fetches cover art
 
 package() {
   local src="$startdir"

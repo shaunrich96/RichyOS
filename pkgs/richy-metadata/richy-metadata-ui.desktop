@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=RichyOS Metadata Manager
+GenericName=Game Metadata Manager
+Comment=Fetch and manage game metadata, artwork, and descriptions
+Exec=richy-metadata-ui
+Icon=richy-metadata
+Type=Application
+Categories=Game;Settings;Utility;
+Keywords=game;metadata;artwork;rom;emulator;
