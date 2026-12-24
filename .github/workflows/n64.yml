@@ -1,0 +1,19 @@
+name: N64 check
+on:
+  pull_request:
+    paths: [.github/workflows/n64.yml]
+jobs:
+  n64:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    defaults: {run: {shell: bash}}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git xorg-server-xvfb mesa libretro-mupen64plus-next sdl2-compat python-evdev python-psutil python-pip gdb libarchive >/dev/null 2>&1; pacman -Q libretro-mupen64plus-next mesa sdl2-compat python
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q --break-system-packages pysdl2
+          curl -fsSL -o /tmp/g.z64 https://github.com/gmcnaught/n64-capture-the-flag/releases/download/v0.3.2/capture-the-flag.z64
+          export PYTHONPATH=$PWD/pkgs/richy-shell HOME=/tmp RICHY_NO_DIALOG=1 PYTHONFAULTHANDLER=1 SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
+          for f in "" "--fullscreen"; do
+          echo "=== run $f"; timeout 100 xvfb-run -a -s "-screen 0 1280x800x24" python -m richy.player.main --core /usr/lib/libretro/mupen64plus_next_libretro.so --system n64 $f --frames 300 /tmp/g.z64 2>&1 | tail -60; echo "exit ${PIPESTATUS[0]}"; done
+          echo "=== gdb"; timeout 200 xvfb-run -a -s "-screen 0 1280x800x24" gdb -q -batch -ex run -ex bt -ex 'info registers rip' --args python -m richy.player.main --core /usr/lib/libretro/mupen64plus_next_libretro.so --frames 300 /tmp/g.z64 2>&1 | grep -v 'New Thread\|exited\]' | tail -60

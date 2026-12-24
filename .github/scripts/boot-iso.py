@@ -94,7 +94,7 @@ class Machine:
 
     def ask(self, command, seconds=60):
         self.serial.sendall(f"{command}; echo \"<<$?>>\"\n".encode())
-        m = self.wait_for(rb"(?s)\n(.*?)<<(\d+)>>", seconds)
+        m = self.wait_for(rb"(?s)(.*?)<<(\d+)>>", seconds)
         return (int(m[2]), m[1].decode(errors="replace").replace("\r", "").strip()) if m else (-1, "(no answer)")
 
     def stop(self):
