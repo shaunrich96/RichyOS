@@ -14,6 +14,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
 from .. import library, sounds, windows
+from .covers import CoverFinder
 
 HERE = Path(__file__).parent
 SERVER_NAME = "richy-xmb"
@@ -215,6 +216,9 @@ def main(argv=None) -> int:
     server.listen(SERVER_NAME)
     server.newConnection.connect(lambda: (server.nextPendingConnection(), ctx.host.toggleRequested.emit()))
     QTimer(ctx.app, interval=60_000, timeout=ctx.host.reload).start()
+    if not args.demo:
+        finder = CoverFinder()
+        QTimer(ctx.app, interval=20_000, timeout=lambda: finder.check(ctx.host.categories)).start()
     if not args.demo:
         sounds.at_login()
     return ctx.app.exec()

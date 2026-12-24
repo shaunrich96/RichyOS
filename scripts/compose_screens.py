@@ -8,7 +8,7 @@ from PySide6.QtSvg import QSvgRenderer
 WALLPAPER = Path(__file__).parent.parent / "pkgs/richy-desktop/data/richy-wave.svg"
 app = QGuiApplication([])
 src = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/richy-render")
-for name in ("dock", "dock-popup"):
+for name in ("dock", "dock-popup", "covers-list"):
     fg = QImage(str(src / f"{name}.png"))
     bg = QImage(fg.size(), QImage.Format.Format_ARGB32)
     p = QPainter(bg)

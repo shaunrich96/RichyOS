@@ -85,7 +85,7 @@ Item {
             Behavior on opacity { NumberAnimation { duration: 180 } }
             Tile {
                 id: tile
-                width: it.cur ? 62 : 50; height: width
+                width: it.cur ? 62 : 50; height: it.modelData.icon.charAt(0) === "/" ? width * 1.16 : width
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: fv.cats[fv.cat].icon; icon: it.modelData.icon
             }
@@ -101,6 +101,21 @@ Item {
                 onClicked: fv.chosen(it.modelData)
             }
         }
+    }
+
+    Image {                                     // the selected game's cover, large
+        id: bigCover
+        readonly property string art: fv.sel >= 0 && fv.sel < fv.items.length && fv.items[fv.sel].icon.charAt(0) === "/" ? fv.items[fv.sel].icon : ""
+        objectName: "bigCover"
+        anchors { right: parent.right; rightMargin: parent.width * 0.07; bottom: parent.bottom; bottomMargin: parent.height * 0.12 }
+        width: parent.width * 0.24; height: parent.height * 0.46
+        source: art === "" ? "" : "file://" + art
+        sourceSize: Qt.size(800, 800)
+        fillMode: Image.PreserveAspectFit
+        horizontalAlignment: Image.AlignRight
+        asynchronous: true; mipmap: true
+        opacity: status === Image.Ready ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 180 } }
     }
 
     Text {

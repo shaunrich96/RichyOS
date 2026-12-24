@@ -18,7 +18,7 @@ emulators for the consoles a libretro core can't cover well. Everything can be d
 | Windows | `richy-run` + umu-launcher + Proton-GE, one Wine prefix per program (a generic file name such as `setup.exe` is told apart by the folder it sits in, so two different installers never share one); `.exe`/`.msi` registered with MIME and binfmt, so double-click or `./setup.exe` |
 | Retro, own player | NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Genesis, N64, PS1 |
 | Retro, standalone | Nintendo DS (melonDS), PS2 (PCSX2), PSP (PPSSPP), PS Vita (Vita3K, experimental), GameCube + Wii (Dolphin), original Xbox (xemu) |
-| Cover art | `richy-metadata` downloads covers for your ROMs from IGDB, TheGamesDB, SteamGridDB or MobyGames (you bring your own API keys); the dock shows them on the ROM tiles. See [Cover art](#cover-art) |
+| Cover art | Covers for your ROMs download by themselves and show in the dock and the full-screen menu. With your own API keys, also details from IGDB, TheGamesDB, SteamGridDB or MobyGames. See [Cover art](#cover-art) |
 | Boot splash | `richy-plymouth`: a neon-blue Plymouth theme, off until you run `sudo richy-plymouth-enable`. See [Boot splash](#boot-splash) |
 | Stores and apps | Steam, Epic Games (via Heroic), Discord (voice + screen share), VLC, qBittorrent, SimpMusic, Chiaki (PS4/PS5 Remote Play). Auto-updating, see [Apps and updates](#apps-and-updates) |
 | Android | Waydroid: open an `.apk` and it runs, no Google Play Services |
@@ -110,9 +110,16 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
 - **Windows programs**: double-click the `.exe`/`.msi`; or XMB → Settings → Run Windows Program.
 
 ### Cover art
-`richy-metadata` (needs the packages `python-aiohttp` and `pyside6`, installed with `richy-desktop`) looks your ROMs up and saves
-the cover next to a small database in `~/.local/share/richyos/`. The dock reads that database, read-only, and puts the cover on
-the ROM's tile; a ROM with no cover, or a missing or damaged database, just keeps its normal tile.
+Covers arrive by themselves. When the Retro list has games without one, the dock starts `richy-metadata auto` in the background, which
+looks them up in the libretro project's public box art collection (https://thumbnails.libretro.com, no account or key) and saves
+them in `~/.local/share/richyos/`. They show up within a minute or two: in the dock's list, and large in the full-screen menu.
+- It goes by the ROM's file name, so names from the usual lists work best: `Tetris (World) (Rev 1).gb`. A plain title such as
+  `Super Metroid.sfc` is tried with the common regions. A game nobody knows keeps the normal icon and is tried again after a week.
+- Only the game's name is sent. To switch it off, put `{"providers": {"libretro": {"enabled": false}}}` in `~/.config/richy-metadata.json`.
+- Games installed in Vita3K show the picture they bring.
+
+**More than covers**: with your own API keys `richy-metadata` also fetches descriptions, ratings and other pictures, and these services
+are asked before the libretro collection.
 1. Get free API keys from the services you want. Create `~/.config/richy-metadata.json`:
    ```
    {"providers": {

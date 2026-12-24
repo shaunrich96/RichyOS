@@ -137,7 +137,8 @@ def scan_vita(vita_root) -> list:
         if d.is_dir():
             title = _sfo_title(d / "sce_sys/param.sfo") or d.name
             items.append(_item(f"vita:{d.name}", title, SYSTEMS["vita"].name,
-                               [vita3k_bin(), "--fullscreen", "-r", d.name]))
+                               [vita3k_bin(), "--fullscreen", "-r", d.name],
+                               str(d / "sce_sys/icon0.png") if (d / "sce_sys/icon0.png").is_file() else ""))
     return sorted(items, key=lambda i: i["title"].lower())
 
 
@@ -164,7 +165,7 @@ def scan_retro(rom_root, metadata_db, vita_root) -> list:
         if len(argv) == 2 and argv[1].lower().endswith(".psvita"):
             twin = installed.get(_vita_launcher_id(Path(argv[1])))
             if twin is not None:
-                if it["icon"] and not twin["icon"]:
+                if it["icon"]:
                     twin["icon"] = it["icon"]               # keep a cover that was fetched for the launcher file
                 continue
         kept.append(it)

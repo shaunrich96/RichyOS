@@ -11,9 +11,10 @@ Rectangle {
     signal chosen(var item)
     signal hoveredIndex(int i)
 
-    readonly property int rowH: 54
+    readonly property bool covers: items.some((i) => i.icon.charAt(0) === "/")
+    readonly property int rowH: covers ? 76 : 54
     width: 360
-    height: Math.min(Math.max(items.length, 1), 7) * rowH + 16
+    height: Math.min(Math.max(items.length, 1), covers ? 6 : 7) * rowH + 16
     radius: 20
     color: "#e6050810"
     border.color: "#7000e5ff"
@@ -49,7 +50,7 @@ Rectangle {
             Tile {
                 id: tile
                 x: 8; anchors.verticalCenter: parent.verticalCenter
-                width: 38; height: 38
+                width: list.covers ? 48 : 38; height: list.covers ? 62 : 38
                 glyph: list.glyph; icon: row.modelData.icon
             }
             Column {
