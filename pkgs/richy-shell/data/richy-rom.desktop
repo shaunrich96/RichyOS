@@ -5,4 +5,4 @@ Exec=richy-rom %f
 Icon=applications-games
 NoDisplay=true
 Categories=Game;Emulator;
-MimeType=application/x-richy-rom-nes;application/x-richy-rom-snes;application/x-richy-rom-genesis;application/x-richy-rom-n64;application/x-richy-rom-ps1;application/x-richy-rom-disc;application/x-richy-rom-gb;application/x-richy-rom-gbc;application/x-richy-rom-gba;application/x-richy-rom-psp;application/x-richy-rom-vita;application/x-richy-rom-gamecube;application/x-richy-rom-wii;application/x-richy-rom-xbox;application/x-cd-image;application/x-iso9660-image;
+MimeType=application/x-richy-rom-nes;application/x-richy-rom-snes;application/x-richy-rom-genesis;application/x-richy-rom-n64;application/x-richy-rom-ps1;application/x-richy-rom-disc;application/x-richy-rom-gb;application/x-richy-rom-gbc;application/x-richy-rom-gba;application/x-richy-rom-nds;application/x-richy-rom-psp;application/x-richy-rom-vita;application/x-richy-rom-gamecube;application/x-richy-rom-wii;application/x-richy-rom-xbox;application/x-cd-image;application/x-iso9660-image;

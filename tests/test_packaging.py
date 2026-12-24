@@ -72,7 +72,7 @@ def test_mime_types_cover_every_system():
     tree = ET.parse(SHELL / "data/richy-mime.xml")
     globs = {g.get("pattern") for g in tree.iter("{http://www.freedesktop.org/standards/shared-mime-info}glob")}
     for ext in ("nes", "sfc", "smc", "md", "gen", "z64", "n64", "v64", "cue", "pbp", "chd",
-                "gb", "gbc", "gba", "cso", "vpk", "psvita", "gcm", "gcz", "rvz", "wia", "ciso", "wbfs", "wad", "xiso"):
+                "gb", "gbc", "gba", "nds", "cso", "vpk", "psvita", "gcm", "gcz", "rvz", "wia", "ciso", "wbfs", "wad", "xiso"):
         assert f"*.{ext}" in globs, ext
 
 
@@ -161,7 +161,8 @@ def test_every_rom_mime_type_opens_with_richy_rom_by_default():
     defaults = (DESKTOP / "data/mimeapps.list").read_text()
     for t in types:
         assert t in desktop and f"{t}=richy-rom.desktop" in defaults, t
-    assert {"application/x-richy-rom-gamecube", "application/x-richy-rom-wii", "application/x-richy-rom-xbox"} <= types
+    assert {"application/x-richy-rom-gamecube", "application/x-richy-rom-wii", "application/x-richy-rom-xbox",
+            "application/x-richy-rom-nds"} <= types
 
 
 def test_binfmt_registers_exe_with_richy_run():

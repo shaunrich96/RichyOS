@@ -195,3 +195,18 @@ def test_build_index_covers_games_apps_roms_settings_and_files(tmp_path):
     assert found["Terminal"] == "app" and found["Sample Game"] == "game"
     assert {r["title"] for r in idx.search("taxes")} >= {"taxes.ods"}
     assert any(r["kind"] == "power" for r in idx.search("shut"))
+
+
+def test_a_launched_game_is_listed_once_in_search_not_again_from_the_recent_row(tmp_path):
+    from richy import library
+    rom_root = tmp_path / "ROMs"
+    (rom_root / "snes").mkdir(parents=True)
+    (rom_root / "snes" / "Zelda Quest.sfc").write_bytes(b"x")
+    env = library.Paths(home=tmp_path, steam_roots=[], rom_root=rom_root, windows_registry=tmp_path / "w.json", app_dirs=[],
+                        vita_root=None, recent_file=tmp_path / "state" / "recent.json")
+    argv = ["richy-rom", str(rom_root / "snes" / "Zelda Quest.sfc")]
+    assert library.remember_launch(env, library.build_categories(env), argv)
+    assert library.build_categories(env)[0]["id"] == "recent"
+    idx = engine.build_index(env, file_roots=[], recents_path=tmp_path / "r.json")
+    assert [r["title"] for r in idx.search("zelda") if r["kind"] == "game"] == ["Zelda Quest"]
+    assert [r["title"] for r in idx.search("", limit=500)].count("Zelda Quest") == 1

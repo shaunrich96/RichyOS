@@ -18,7 +18,7 @@ a GPU or a controller, so it was never booted. Read [Untested here](#untested-he
 | Windows | `richy-run` + umu-launcher + Proton-GE, one Wine prefix per program name (so two different `setup.exe` files share one); `.exe`/`.msi` registered with MIME and binfmt, so double-click or `./setup.exe` |
 | Retro, own player | NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Genesis, N64, PS1 |
 | Retro, standalone | Nintendo DS (melonDS), PS2 (PCSX2), PSP (PPSSPP), PS Vita (Vita3K, experimental), GameCube + Wii (Dolphin), original Xbox (xemu) |
-| Cover art | `richy-metadata` downloads covers for your ROMs from IGDB, TheGamesDB, SteamGridDB, MobyGames or ScreenScraper (you bring your own API keys); the dock shows them on the ROM tiles. See [Cover art](#cover-art) |
+| Cover art | `richy-metadata` downloads covers for your ROMs from IGDB, TheGamesDB, SteamGridDB or MobyGames (you bring your own API keys); the dock shows them on the ROM tiles. See [Cover art](#cover-art) |
 | Boot splash | `richy-plymouth`: a neon-blue Plymouth theme, off until you run `sudo richy-plymouth-enable`. See [Boot splash](#boot-splash) |
 | Stores and apps | Steam, Epic Games (via Heroic), Discord (voice + screen share), VLC, qBittorrent, SimpMusic, Chiaki (PS4/PS5 Remote Play). Auto-updating, see [Apps and updates](#apps-and-updates) |
 | Android | Waydroid: open an `.apk` and it runs, no Google Play Services |
@@ -111,11 +111,13 @@ the ROM's tile; a ROM with no cover, or a missing or damaged database, just keep
      "igdb":        {"enabled": true, "client_id": "...", "client_secret": "..."},
      "thegamesdb":  {"enabled": true, "key": "..."},
      "steamgriddb": {"enabled": true, "key": "..."},
-     "mobygames":   {"enabled": true, "key": "..."},
-     "screenscraper": {"enabled": true, "dev_id": "...", "dev_password": "...", "user_id": "...", "user_password": "..."}
+     "mobygames":   {"enabled": true, "key": "..."}
    }}
    ```
    Nothing is looked up for a service that is not `enabled`. The keys stay in that file (yours to protect, e.g. `chmod 600`).
+   The code also knows a fifth service, ScreenScraper, but its lookup was never finished (it finds nothing), so it is not offered here.
+   The four above were written against the services' published formats and checked only against made-up replies, never against the
+   real services: if one finds nothing, start with `richy-metadata fetch` in a terminal and read what it logs.
 2. `richy-metadata scan` lists what it finds in `~/Games/ROMs`; `richy-metadata fetch` looks the games up;
    `richy-metadata download` saves the covers. `richy-metadata ui` (or the *RichyOS Metadata Manager* app) is the same in a window.
 3. The dock rereads its lists whenever you open a category or the full XMB (and once a minute), so new covers appear on their own.
@@ -123,7 +125,7 @@ the ROM's tile; a ROM with no cover, or a missing or damaged database, just keep
 ### Boot splash
 Installing `richy-plymouth` only puts the theme on disk. To switch it on, run `sudo richy-plymouth-enable`: it adds `plymouth` to the
 `HOOKS` line of `/etc/mkinitcpio.conf` (right after `udev` or `systemd`; the old file is kept as `mkinitcpio.conf.richy-bak`),
-makes `richyos` the Plymouth theme and rebuilds the initramfs. It refuses, and changes nothing, on a file it does not understand.
+makes `richyos` the Plymouth theme and rebuilds the initramfs. It refuses, and changes nothing, on a file it does not understand (no `HOOKS=` line, a `HOOKS+=` line, no `udev` or `systemd` hook, an unclosed list). It edits the last `HOOKS=` line, the one the shell uses, and does not read the drop-in files in `/etc/mkinitcpio.conf.d/`.
 It never touches your bootloader: add `splash` (usually with `quiet`) to your kernel command line yourself; the command prints how.
 To go back, copy the `.richy-bak` file over `mkinitcpio.conf` and run `sudo mkinitcpio -P`. On an encrypted disk the splash has
 no passphrase prompt of its own: press `Esc` to see the text prompt. For a dry run, `RICHY_PLYMOUTH_DRYRUN=1` skips the theme and
@@ -177,8 +179,8 @@ This branch stayed the base; the tree is ours, plus these pieces:
 
 | Piece | What happened |
 |---|---|
-| Boot splash | Theme descriptor and the three SVGs taken as they were. The script is rewritten (the original used JavaScript calls Plymouth does not have). Its service file, asset script and installer were not used; `richy-plymouth-enable` is new |
-| Game-art scraper | Taken (MIT) with fixes: API keys were never read, ScreenScraper was never registered, SteamGridDB was added twice, the ROM folder was wrong, the `ui` command could not start, and a remote id could write outside the artwork folder. New: the dock shows the covers |
+| Boot splash | Theme descriptor and the SVGs taken (the tagline was made a little narrower so it is not cut off at the edges). The script is rewritten (the original used JavaScript calls Plymouth does not have). The three PNGs are drawn from the SVGs once and committed, so building the package needs no fonts or SVG tools. Its service file, asset script and installer were not used; `richy-plymouth-enable` is new |
+| Game-art scraper | Taken (MIT) with fixes: API keys were never read, SteamGridDB was added twice, the ROM folder was wrong, disc games (PS1, PS2, GameCube, Wii, PSP, Xbox) were never scanned, `download` never saved where the covers were, concurrent lookups closed each other's connection, two services could overwrite each other's picture, the window and its `ui` command could not start, IGDB, TheGamesDB and SteamGridDB requests were malformed, and a remote id could write outside the artwork folder. ScreenScraper is registered but is still an unfinished placeholder. New: the dock shows the covers |
 | Nintendo DS | Written here: `.nds` detection, melonDS launch, presence and controller-mouse awareness |
 | Recent row | Written here, in the dock |
 | Left out | Their Tkinter shell, file manager, task manager, search, Discord presence, rcheevos and controller-mouse (this build already has all of those), their udev rules (they gave the `input` group access to whole vendors), their installers (destructive and untested), their CI workflow and their Hyprland notes (this build uses Plasma) |
@@ -199,9 +201,9 @@ Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-a
 
 ## Tested here
 
-`./venv/bin/python -m pytest` (574 tests): system detection, library scanning, ROM and Windows launchers (command
+`./venv/bin/python -m pytest` (594 tests): system detection, library scanning, ROM and Windows launchers (command
 construction), cover art on ROM tiles against made-up scraper databases (missing, damaged, locked, pointing at missing files), the
-Recent row (history file handling), the scraper's config, artwork file names and installed command (with the network library
+Recent row (history file handling), the scraper's config, the fetch-then-download commands end to end, its window's actions (offscreen), artwork file names and installed command (with the network library
 replaced by a stand-in), the boot splash helper on made-up `mkinitcpio.conf` files (including comments, several lines, symlinks,
 nothing to change) with a stand-in for `plymouth-set-default-theme`, the built-in player against a fake libretro core (software and OpenGL paths, audio, saves, input), the XMB,
 Search, task manager and file manager QML rendered offscreen and driven by keyboard events, the controller-to-mouse logic,
@@ -221,10 +223,11 @@ Everything below needs a real Arch machine and hardware, and none of it has run:
 - Real libretro cores driven by our player, including OpenGL for N64/PS1-HW.
 - Command lines for PCSX2, PPSSPP, Vita3K (flags from forum reports), Dolphin and xemu; the xemu firmware autoconfiguration.
 - **Nintendo DS**: melonDS's package name, that it starts a ROM given only its path, and its BIOS/firmware needs.
-- **Cover art**: any real lookup (the services' APIs, your keys, their rate limits and terms); the scraper's window with real data;
-  the scraper only ever ran against a stand-in for its network library. Downloads have no size limit.
+- **Cover art**: any real lookup (the services' APIs, your keys, their rate limits and terms) and the exact requests sent to
+  IGDB, TheGamesDB, SteamGridDB and MobyGames; some IGDB platform numbers (N64, Wii, PS1, PS2, Xbox, Vita) are from memory; the
+  scraper's window with real data. It only ever ran against a stand-in for its network library. Downloads have no size limit.
 - **Boot splash**: Plymouth itself. The theme script was rewritten in Plymouth's language and has never been run by Plymouth;
-  the logo PNGs (drawn from SVG with Orbitron at package build time); the real `mkinitcpio` and `plymouth-set-default-theme -R`; an
+  how the committed logo and tagline pictures look on a real boot; the real `mkinitcpio` and `plymouth-set-default-theme -R`; an
   encrypted disk with the splash; every bootloader. The tests only change a copy of the config file.
 - Plasma: panel script, first-login script, KWin rules, global shortcuts (copied into existing users' homes by
   `richy-finish-install`; users created later get them from `/etc/skel`), `kdotool`, notification look.

@@ -7,6 +7,8 @@ import os
 import sys
 import asyncio
 import json
+import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Optional, List, Dict
 
@@ -198,15 +200,19 @@ class FetchWorker(QThread):
         self.provider_filter = provider_filter
     
     def run(self):
+        results = {}
         loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        
-        manager = MetadataManager(self.config)
-        results = loop.run_until_complete(
-            manager.fetch_all_metadata(self.roms)
-        )
-        
-        self.finished.emit(results)
+        try:
+            asyncio.set_event_loop(loop)
+            manager = MetadataManager(self.config)
+            results = loop.run_until_complete(
+                manager.fetch_all_metadata(self.roms)
+            )
+        except Exception:
+            logging.exception("Fetching metadata failed")       # the window must still be told the search is over
+        finally:
+            loop.close()
+            self.finished.emit(results)
 
 
 class ArtworkDownloadWorker(QThread):
@@ -219,19 +225,16 @@ class ArtworkDownloadWorker(QThread):
     
     def run(self):
         loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        
-        downloader = ArtworkDownloader()
-        
-        async def download_all():
-            async with aiohttp.ClientSession() as session:
-                tasks = []
-                for path, meta in self.metadata_dict.items():
-                    tasks.append(downloader.download_artwork(meta, session))
-                await asyncio.gather(*tasks)
-        
-        loop.run_until_complete(download_all())
-        self.finished.emit()
+        try:
+            asyncio.set_event_loop(loop)
+            # the manager downloads each game's pictures and records where they landed, so the dock can show the covers
+            manager = MetadataManager({})
+            loop.run_until_complete(manager.download_artwork(list(self.metadata_dict.items())))
+        except Exception:
+            logging.exception("Downloading artwork failed")
+        finally:
+            loop.close()
+            self.finished.emit()
 
 
 # ============================================================
@@ -689,7 +692,7 @@ class MetadataEditorDialog(QDialog):
         
         # Save to cache
         cache = MetadataCache()
-        cache.set(self.metadata.matched_rom_path, "", self.metadata)
+        cache.update(self.metadata.matched_rom_path, self.metadata)        # keeps the hash the cache already holds
         
         self.accept()
 
@@ -993,8 +996,9 @@ class MainWindow(QMainWindow):
         self.game_title.setText(meta.name)
         
         subtitle_parts = []
-        if meta.system:
-            subtitle_parts.append(meta.system.upper())
+        rom = next((r for r in self.roms if r.path == meta.matched_rom_path), None)
+        if rom and rom.system:                                 # the details do not know their system; the ROM does
+            subtitle_parts.append(rom.system.upper())
         if meta.release_date:
             subtitle_parts.append(meta.release_date[:4])
         if meta.genres:
@@ -1211,12 +1215,15 @@ class MainWindow(QMainWindow):
             self._display_metadata(meta)
 
 
-def main():
+def parse_args(argv=None):
     import argparse
-    
     parser = argparse.ArgumentParser(description="RichyOS Metadata Manager UI")
     parser.add_argument("--config", default="~/.config/richy-metadata.json", help="Config file")
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     
     config_path = Path(args.config).expanduser()
     config = {}
@@ -1224,7 +1231,7 @@ def main():
         with open(config_path) as f:
             config = json.load(f)
     
-    app = QApplication(sys.argv)
+    app = QApplication([sys.argv[0]])        # the options above are ours, not Qt's
     app.setStyleSheet(DARK_STYLE)
     app.setFont(QFont("JetBrains Mono", 10))
     

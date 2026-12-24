@@ -132,17 +132,23 @@ class MetadataProvider(ABC):
         self.last_request = 0
         self.max_retries = 3
         self.base_retry_delay = 1.0  # seconds
+        self._users = 0              # lookups inside "async with provider" right now; they share one session
     
     async def __aenter__(self):
-        # Use a single session with connection pooling
-        connector = aiohttp.TCPConnector(limit=10, limit_per_host=5)
-        timeout = aiohttp.ClientTimeout(total=30)
-        self.session = aiohttp.ClientSession(connector=connector, timeout=timeout)
+        # Use a single session with connection pooling.  Several lookups run at once on the same provider, so the first one
+        # in opens the session and the last one out closes it (one lookup used to close the session under the others).
+        self._users += 1
+        if self.session is None:
+            connector = aiohttp.TCPConnector(limit=10, limit_per_host=5)
+            timeout = aiohttp.ClientTimeout(total=30)
+            self.session = aiohttp.ClientSession(connector=connector, timeout=timeout)
         return self
     
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        if self.session:
-            await self.session.close()
+        self._users -= 1
+        if self._users <= 0 and self.session is not None:
+            session, self.session = self.session, None
+            await session.close()
     
     @abstractmethod
     async def search(self, query: str, system: str = "") -> List[GameMetadata]:
@@ -221,6 +227,11 @@ class MetadataProvider(ABC):
 class IGDBProvider(MetadataProvider):
     """IGDB.com metadata provider."""
     
+    # IGDB platform ids.  NES 18, SNES 19, DS 20, GameCube 21, GBC 22, GBA 24, Genesis 29, GB 33 and PSP 38 were checked
+    # against a published list of IGDB platforms; N64 4, Wii 5, PS1 7, PS2 8, Xbox 11 and Vita 46 are from memory.
+    PLATFORM_IDS = {"nes": 18, "snes": 19, "genesis": 29, "n64": 4, "ps1": 7, "ps2": 8, "psp": 38, "vita": 46,
+                    "gb": 33, "gbc": 22, "gba": 24, "nds": 20, "wii": 5, "gamecube": 21, "xbox": 11}
+    
     def __init__(self, config: Dict = None):
         super().__init__(config)
         self.client_id = config.get("igdb_client_id", "") if config else ""
@@ -259,19 +270,14 @@ class IGDBProvider(MetadataProvider):
         # Build IGDB query
         fields = "name,summary,first_release_date,genres.name,platforms.name,cover.url,screenshots.url,artworks.url,rating,rating_count,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,alternative_names.name"
         
-        # Search by name
-        where = f'search "{query}";'
-        if system:
-            platform_map = {
-                "nes": 167, "snes": 168, "genesis": 169, "n64": 170,
-                "ps1": 130, "ps2": 131, "psp": 132, "vita": 176,
-                "gb": 147, "gbc": 148, "gba": 149, "nds": 150,
-                "wii": 171, "gamecube": 172, "ps3": 133, "xbox": 173
-            }
-            if system.lower() in platform_map:
-                where += f' platforms = ({platform_map[system.lower()]});'
-        
-        query_str = f"fields {fields}; where {where}; limit 20;"
+        # IGDB's query language: the search text is a clause of its own (not part of `where`); `where` only filters.
+        term = " ".join(query.split()).replace("\\", "\\\\").replace('"', '\\"')
+        clauses = [f'search "{term}";', f"fields {fields};"]
+        platform = self.PLATFORM_IDS.get(system.lower()) if system else None
+        if platform:
+            clauses.append(f"where platforms = ({platform});")
+        clauses.append("limit 20;")
+        query_str = " ".join(clauses)
         
         headers = {
             "Client-ID": self.client_id,
@@ -373,17 +379,14 @@ class TheGamesDBProvider(MetadataProvider):
         
         await self._rate_limit()
         
+        # include=boxart asks for the cover pictures, which come back in a separate "include" block, not inside each game.
+        # (The old code also sent a platform *name*; the service filters by platform id, so it is left out.)
         params = {
             "apikey": self.api_key,
-            "name": query
+            "name": query,
+            "include": "boxart",
+            "fields": "overview",
         }
-        if system:
-            platform_map = {
-                "nes": "NES", "snes": "SNES", "genesis": "Genesis",
-                "n64": "Nintendo 64", "ps1": "PlayStation", "ps2": "PlayStation 2"
-            }
-            if system.lower() in platform_map:
-                params["platform"] = platform_map[system.lower()]
         
         url = f"{self.BASE_URL}/Games/ByGameName"
         
@@ -410,19 +413,17 @@ class TheGamesDBProvider(MetadataProvider):
                 developers=[game.get("developer", "")] if game.get("developer") else [],
                 publishers=[game.get("publisher", "")] if game.get("publisher") else [],
                 genres=[game.get("genre", "")] if game.get("genre") else [],
-                rating=float(game.get("rating", 0)) * 10 if game.get("rating") else 0,
             )
             
-            # Artwork
-            base_url = data.get("base_url", {}).get("original", "https://cdn.thegamesdb.net/images/original")
-            
-            if game.get("boxart"):
-                for box in game["boxart"]:
-                    if box.get("side") == "front":
-                        meta.cover_url = f"{base_url}/boxart/{box['filename']}"
-                        meta.alternative_covers.append({
-                            "url": meta.cover_url, "source": "thegamesdb"
-                        })
+            # Artwork: data["include"]["boxart"] has "base_url" and, per game id, a list of pictures with a side and a file name
+            boxart = (data.get("include") or {}).get("boxart") if isinstance(data.get("include"), dict) else None
+            boxart = boxart if isinstance(boxart, dict) else {}
+            base_url = (boxart.get("base_url") or {}).get("original") or "https://cdn.thegamesdb.net/images/original/"
+            pictures = (boxart.get("data") or {}).get(str(game.get("id")), [])
+            for box in pictures if isinstance(pictures, list) else []:
+                if box.get("side") == "front" and box.get("filename") and not meta.cover_url:
+                    meta.cover_url = base_url.rstrip("/") + "/" + str(box["filename"]).lstrip("/")
+                    meta.alternative_covers.append({"url": meta.cover_url, "source": "thegamesdb"})
             
             if game.get("fanart"):
                 for fan in game["fanart"]:
@@ -489,7 +490,8 @@ class SteamGridDBProvider(MetadataProvider):
         headers = {"Authorization": f"Bearer {self.api_key}"}
         
         # Search for game
-        url = f"{self.BASE_URL}/search/autocomplete/{query}"
+        from urllib.parse import quote
+        url = f"{self.BASE_URL}/search/autocomplete/{quote(query, safe='')}"
         
         async def _do_search():
             async with self.session.get(url, headers=headers) as resp:
@@ -519,7 +521,8 @@ class SteamGridDBProvider(MetadataProvider):
                 if not url:
                     continue
                 style = grid.get("style", "")
-                if style == "grid" or style == "vertical":
+                width, height = grid.get("width", 0) or 0, grid.get("height", 0) or 0
+                if style not in ("hero", "logo") and (style == "vertical" or height > width):    # a portrait picture is a cover
                     meta.alternative_covers.append({
                         "url": url, "width": grid.get("width", 0),
                         "height": grid.get("height", 0), "source": "steamgriddb"
@@ -533,6 +536,8 @@ class SteamGridDBProvider(MetadataProvider):
                         "url": url, "source": "steamgriddb"
                     })
             
+            if meta.alternative_covers:
+                meta.cover_url = meta.alternative_covers[0]["url"]
             meta.fetched_at = datetime.now().isoformat()
             results.append(meta)
         
@@ -688,6 +693,18 @@ class MetadataCache:
                 )
             )
     
+    def update(self, rom_path: str, metadata: GameMetadata):
+        """Store changed details (a downloaded cover, an edited name) for a ROM already in the cache, keeping its stored hash.
+        A ROM not in the cache yet is added with no hash."""
+        with sqlite3.connect(self.db_path) as conn:
+            cur = conn.execute(
+                """UPDATE metadata SET metadata_json = ?, provider = ?, source_id = ?, matched_by = ?, confidence = ?,
+                          updated_at = ? WHERE rom_path = ?""",
+                (json.dumps(metadata.to_dict()), metadata.source, metadata.source_id, metadata.matched_by,
+                 metadata.confidence, metadata.updated_at, rom_path))
+            if cur.rowcount == 0:
+                self.set(rom_path, "", metadata)
+
     def get_all(self) -> List[Tuple[str, GameMetadata]]:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -778,6 +795,21 @@ class MetadataManager:
     def get_all_cached(self) -> List[Tuple[str, GameMetadata]]:
         return self.cache.get_all()
 
+    async def download_artwork(self, items: List[Tuple[str, GameMetadata]], downloader: "ArtworkDownloader" = None) -> int:
+        """Download the pictures for each (rom path, details) pair and keep where they landed in the cache, which is where
+        the dock looks for covers.  A game whose download fails is skipped; the count of games done is returned."""
+        downloader = downloader or ArtworkDownloader()
+        done = 0
+        for path, meta in items:
+            try:
+                await downloader.download_artwork(meta)
+            except Exception as e:                                   # one bad game must not stop the rest
+                logging.error(f"Artwork download failed for {meta.name}: {e}")
+                continue
+            self.cache.update(path, meta)
+            done += 1
+        return done
+
 
 # ============================================================
 # ROM Scanner
@@ -804,11 +836,6 @@ class ROMScanner:
         "xbox": [".iso", ".xbe"],
     }
     
-    EXT_TO_SYSTEM = {}
-    for sys, exts in SYSTEM_EXTS.items():
-        for ext in exts:
-            EXT_TO_SYSTEM[ext.lower()] = sys
-    
     def __init__(self, roms_dir: str = "~/Games/ROMs"):
         self.roms_dir = Path(roms_dir).expanduser()
     
@@ -819,14 +846,20 @@ class ROMScanner:
         if not self.roms_dir.exists():
             return roms
         
-        for ext, system in self.EXT_TO_SYSTEM.items():
+        # One folder per system (the same layout the dock reads).  An extension means different systems in different folders
+        # (.iso is a PS2, GameCube, Wii, PSP or Xbox disc), so the folder decides the system and the extension only has to be
+        # one that system uses.
+        for system, exts in self.SYSTEM_EXTS.items():
             sys_dir = self.roms_dir / system
-            if not sys_dir.exists():
+            if not sys_dir.is_dir():
                 continue
-            
-            for rom_path in sys_dir.rglob(f"*{ext}"):
-                if not rom_path.is_file():
+            wanted = {e.lower() for e in exts}
+            for rom_path in sorted(sys_dir.rglob("*")):
+                ext = rom_path.suffix.lower()
+                if ext not in wanted or not rom_path.is_file():
                     continue
+                if ext == ".bin" and system in ("ps1", "ps2") and rom_path.with_suffix(".cue").exists():
+                    continue                                       # the .cue sheet stands for the disc and its .bin tracks
                 
                 stat = rom_path.stat()
                 
@@ -837,7 +870,7 @@ class ROMScanner:
                 # Clean name from filename
                 name = self._clean_name(rom_path.stem)
                 
-                rom = ROMInfo(
+                roms.append(ROMInfo(
                     path=str(rom_path),
                     filename=rom_path.name,
                     extension=ext,
@@ -846,8 +879,7 @@ class ROMScanner:
                     md5=md5_hash,
                     system=system,
                     name=name
-                )
-                roms.append(rom)
+                ))
         
         return roms
     
@@ -910,12 +942,14 @@ class ArtworkDownloader:
         (self.artwork_dir / "logos").mkdir(exist_ok=True)
         (self.artwork_dir / "screenshots").mkdir(exist_ok=True)
     
-    async def download_artwork(self, metadata: GameMetadata, session: aiohttp.ClientSession) -> GameMetadata:
-        """Download all artwork for a game."""
+    async def download_artwork(self, metadata: GameMetadata, session=None) -> GameMetadata:
+        """Download all artwork for a game.  (session is unused: every picture opens its own connection.)"""
+        # File names carry the service as well as its id: two services can hand out the same number for different games.
+        key = f"{metadata.source}-{metadata.source_id}"
         
         # Download cover
         if metadata.cover_url:
-            local = await self._download(metadata.cover_url, "covers", metadata.source_id, "cover")
+            local = await self._download(metadata.cover_url, "covers", key, "cover")
             if local:
                 metadata.local_cover = local
         
@@ -923,7 +957,7 @@ class ArtworkDownloader:
         for i, alt in enumerate(metadata.alternative_covers):
             url = alt.get("url", "")
             if url:
-                local = await self._download(url, "covers", metadata.source_id, f"cover_alt_{i}")
+                local = await self._download(url, "covers", key, f"cover_alt_{i}")
                 if local and local not in metadata.alternative_covers[i].values():
                     alt["local_path"] = local
         
@@ -931,7 +965,7 @@ class ArtworkDownloader:
         for i, bg in enumerate(metadata.alternative_backgrounds):
             url = bg.get("url", "")
             if url:
-                local = await self._download(url, "backgrounds", metadata.source_id, f"bg_{i}")
+                local = await self._download(url, "backgrounds", key, f"bg_{i}")
                 if local:
                     if not metadata.local_background:
                         metadata.local_background = local
@@ -941,7 +975,7 @@ class ArtworkDownloader:
         for i, logo in enumerate(metadata.alternative_logos):
             url = logo.get("url", "")
             if url:
-                local = await self._download(url, "logos", metadata.source_id, f"logo_{i}")
+                local = await self._download(url, "logos", key, f"logo_{i}")
                 if local:
                     if not metadata.local_logo:
                         metadata.local_logo = local
@@ -949,7 +983,7 @@ class ArtworkDownloader:
         
         # Download screenshots
         for i, url in enumerate(metadata.screenshot_urls):
-            local = await self._download(url, "screenshots", metadata.source_id, f"shot_{i}")
+            local = await self._download(url, "screenshots", key, f"shot_{i}")
             if local:
                 metadata.local_screenshots.append(local)
         
@@ -962,7 +996,9 @@ class ArtworkDownloader:
                 from urllib.parse import urlsplit
                 ext = Path(urlsplit(url).path).suffix.lower()
                 ext = ext if ext in _IMAGE_EXTS else ".jpg"
-                filename = f"{_safe_part(game_id)}_{_safe_part(name)}{ext}"
+                # the web address is part of the name too, so two different pictures never end up in one file
+                digest = hashlib.sha1(url.encode("utf-8", "replace")).hexdigest()[:8]
+                filename = f"{_safe_part(game_id)}_{_safe_part(name)}-{digest}{ext}"
                 path = self.artwork_dir / subdir / filename
                 
                 if path.exists():
@@ -994,7 +1030,7 @@ async def main():
     import argparse
     
     parser = argparse.ArgumentParser(description="RichyOS Metadata Tool")
-    parser.add_argument("command", choices=["scan", "fetch", "download", "ui"])
+    parser.add_argument("command", choices=["scan", "fetch", "download"])
     parser.add_argument("--roms-dir", default="~/Games/ROMs", help="ROMs directory")
     parser.add_argument("--system", help="Filter by system")
     parser.add_argument("--provider", help="Specific provider to use")
@@ -1033,22 +1069,29 @@ async def main():
     
     elif args.command == "download":
         manager = MetadataManager(config)
-        downloader = ArtworkDownloader()
-        
-        async with aiohttp.ClientSession() as session:
-            for path, meta in manager.get_all_cached():
-                await downloader.download_artwork(meta, session)
-                print(f"Downloaded artwork for {meta.name}")
-    
-    elif args.command == "ui":
-        # Launch Qt UI
+        cached = manager.get_all_cached()
+        done = await manager.download_artwork(cached)
+        print(f"Downloaded artwork for {done} of {len(cached)} games")
+
+
+def cli(argv=None):
+    """The command the installed launcher runs.  The window is a Qt program with its own event loop and its own argument
+    parser, so it is started from here, outside asyncio.run, and is handed only the options it understands."""
+    import argparse
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["ui"]:
+        window_args = argparse.ArgumentParser(add_help=False)
+        window_args.add_argument("--config", default="~/.config/richy-metadata.json")
+        known, _ = window_args.parse_known_args(argv[1:])
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))      # the window lives in ui/ next to src/
         from ui import main as ui_main
-        ui_main()
+        return ui_main(["--config", known.config])
+    return asyncio.run(main())
+
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(main())
+    cli()
 
 
 # ============================================================

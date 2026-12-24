@@ -13,7 +13,7 @@
       </feMerge>
     </filter>
   </defs>
-  <text x="200" y="80" text-anchor="middle" font-family="Orbitron, 'JetBrains Mono', monospace" 
+  <text x="200" y="80" text-anchor="middle" font-family="Orbitron, 'Orbitron Black', 'JetBrains Mono', monospace" 
         font-size="72" font-weight="900" fill="url(#neonGradient)" filter="url(#neonGlow)">
     RICHYOS
   </text>

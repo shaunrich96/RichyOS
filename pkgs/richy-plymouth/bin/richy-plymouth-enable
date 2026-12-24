@@ -19,8 +19,8 @@ if [ "${RICHY_PLYMOUTH_DRYRUN:-}" != 1 ]; then
     command -v plymouth-set-default-theme >/dev/null 2>&1 || die "plymouth-set-default-theme not found; install the plymouth package. $conf was not changed."
 fi
 
-# Edits only the first live HOOKS line (an array that may span lines; comments are skipped) and only ever adds one word.
-# Exit status: 0 = added, 2 = already there, 1 = refused (nothing written). Messages go to stdout/stderr by themselves.
+# Edits only the live HOOKS assignment the shell will use (the last one; the array may span lines, comments and quoted words
+# are understood) and only ever adds one word. Exit status: 0 = added, 2 = already there, 1 = refused (nothing written).
 status=0
 python3 -I - "$conf" <<'PY' || status=$?
 import os
@@ -37,29 +37,58 @@ def refuse(why):
     sys.exit(1)
 
 
+def read_words(raw, i, opener):
+    """The words of a shell array "(...)" or string "..." starting at raw[i]: [(text, start, end)], or None if never closed."""
+    words, start, n = [], None, len(raw)
+
+    def flush(end):
+        nonlocal start
+        if start is not None:
+            words.append((re.sub(r"[\"']", "", raw[start:end]), start, end))
+            start = None
+
+    while i < n:
+        c = raw[i]
+        if (opener == "(" and c == ")") or (opener != "(" and c == opener):
+            flush(i)
+            return words
+        if opener == "(" and c == "#" and start is None:          # a comment runs to the end of the line
+            nl = raw.find("\n", i)
+            i = n if nl < 0 else nl
+            continue
+        if opener == "(" and c in "\"'":                          # a quoted word, brackets inside it do not count
+            j = raw.find(c, i + 1)
+            if j < 0:
+                return None
+            start = i if start is None else start
+            i = j + 1
+            continue
+        if c.isspace():
+            flush(i)
+        elif start is None:
+            start = i
+        i += 1
+    return None
+
+
 try:
     with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
         raw = f.read()
 except OSError as e:
     refuse(f"cannot read it ({e.strerror})")
 
-live = re.search(r"^[ \t]*HOOKS=([(\"'])", raw, re.M)
-if not live:
+assignments = list(re.finditer(r"^[ \t]*HOOKS(\+?)=", raw, re.M))
+if any(a.group(1) for a in assignments):
+    refuse("HOOKS+= adds to the list further down, which this tool does not follow; edit the file by hand")
+if not assignments:
     refuse("no HOOKS=( ... ) line found")
-closer = ")" if live.group(1) == "(" else live.group(1)
-end = raw.find(closer, live.end())
-if end < 0:
+live = assignments[-1]
+opener = raw[live.end():live.end() + 1]
+if opener not in ("(", '"', "'"):
+    refuse("the HOOKS line is not an array or a quoted list")
+words = read_words(raw, live.end() + 1, opener)
+if words is None:
     refuse("the HOOKS line is never closed")
-body_start = live.end()
-
-# Words of the array with their positions, skipping comments after a #.
-words = []
-pos = body_start
-for line in raw[body_start:end].splitlines(keepends=True):
-    code = line.split("#", 1)[0]
-    for m in re.finditer(r"[^\s]+", code):
-        words.append((m.group(0), pos + m.start(), pos + m.end()))
-    pos += len(line)
 
 names = [w[0] for w in words]
 if "plymouth" in names:

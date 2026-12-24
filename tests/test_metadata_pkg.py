@@ -36,6 +36,9 @@ class FakeSession:
     def get(self, url, **kw):
         return FakeResponse()
 
+    async def close(self):
+        pass
+
     async def __aenter__(self):
         return self
 
@@ -200,3 +203,305 @@ def test_scraper_source_is_tracked_and_not_in_a_folder_makepkg_wipes():
         for rel in ("pkgs/richy-metadata/scraper/metadata.py", "pkgs/richy-metadata/ui/__init__.py"):
             ignored = subprocess.run(["git", "check-ignore", "-q", rel], cwd=ROOT).returncode
             assert ignored == 1, f"{rel} is ignored by .gitignore, so it would never be committed"
+
+
+# ---- what the whole-branch review found: the commands a person types, end to end -----------------------------------
+
+class RoutedResponse:
+    status = 200
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    async def json(self):
+        return self.payload
+
+    async def read(self):
+        return self.payload if isinstance(self.payload, bytes) else b"image bytes"
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class RoutedSession:
+    """Stands in for an aiohttp session: route(method, url, params, body) -> payload; every call is recorded."""
+
+    def __init__(self, route=lambda *a: {}):
+        self.route, self.calls, self.closed = route, [], False
+
+    def _call(self, method, url, params, body):
+        self.calls.append((method, str(url), params, body))
+        return RoutedResponse(self.route(method, str(url), params, body))
+
+    def get(self, url, params=None, headers=None, **kw):
+        return self._call("GET", url, params, None)
+
+    def post(self, url, data=None, headers=None, **kw):
+        return self._call("POST", url, params=None, body=data)
+
+    async def close(self):
+        self.closed = True
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def make_snes_rom(tmp_path, name="Zelda.sfc"):
+    rom = tmp_path / "Games/ROMs/snes" / name
+    rom.parent.mkdir(parents=True, exist_ok=True)
+    rom.write_bytes(b"rom bytes")
+    return rom
+
+
+def test_fetch_then_download_puts_the_cover_where_the_dock_reads_it(scraper, tmp_path, monkeypatch):
+    """The commands the README tells you to type (fetch, then download) must end with a cover on the ROM's tile."""
+    from richy import library
+    rom = make_snes_rom(tmp_path)
+    cfg = tmp_path / ".config/richy-metadata.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('{"providers": {"igdb": {"enabled": true, "client_id": "a", "client_secret": "b"}}}')
+
+    class Igdb(scraper.MetadataProvider):
+        def __init__(self, config=None):
+            super().__init__(config)
+
+        def get_name(self):
+            return "igdb"
+
+        async def search(self, query, system=""):
+            return [scraper.GameMetadata(source="igdb", source_id="42", name="Zelda", cover_url="https://cdn.example/zelda.png")]
+
+    monkeypatch.setattr(scraper, "IGDBProvider", Igdb)
+    for command in ("fetch", "download"):
+        monkeypatch.setattr(sys, "argv", ["richy-metadata", command])
+        asyncio.run(scraper.main())
+    env = library.Paths.default()
+    items = library.scan_roms(env.rom_root, env.metadata_db)
+    cover = [i["icon"] for i in items if i["title"] == "Zelda"][0]
+    assert cover and Path(cover).is_file() and Path(cover).parent.name == "covers", items
+    row = scraper.MetadataCache().get_all()
+    assert [p for p, _ in row] == [str(rom)] and row[0][1].local_cover == cover
+    with scraper.sqlite3.connect(scraper.MetadataCache().db_path) as conn:
+        assert conn.execute("SELECT rom_hash FROM metadata").fetchone()[0], "the stored hash survives the update"
+
+
+def test_concurrent_lookups_do_not_close_each_others_network_session(scraper, tmp_path, monkeypatch):
+    sessions = []
+
+    class Tracked(RoutedSession):
+        def __init__(self, *a, **kw):
+            super().__init__()
+            sessions.append(self)
+
+    monkeypatch.setattr(scraper, "aiohttp", types.SimpleNamespace(
+        ClientSession=Tracked, ClientError=Exception, TCPConnector=lambda **kw: None, ClientTimeout=lambda **kw: None))
+    seen = []
+
+    class Slow(scraper.MetadataProvider):
+        def get_name(self):
+            return "slow"
+
+        async def search(self, query, system=""):
+            await asyncio.sleep(0.02)
+            seen.append(self.session is not None and not self.session.closed)
+            return [scraper.GameMetadata(source="slow", source_id=query, name=query)]
+
+    manager = scraper.MetadataManager({})
+    manager.providers = [Slow()]
+    roms = [scraper.ROMInfo(path=str(tmp_path / f"g{i}.sfc"), filename=f"g{i}.sfc", extension=".sfc", size=1,
+                            md5=f"hash{i}", system="snes", name=f"Game {i}") for i in range(6)]
+    got = asyncio.run(manager.fetch_all_metadata(roms))
+    assert seen == [True] * 6 and len(got) == 6
+    assert all(s.closed for s in sessions), "and every session is closed in the end"
+
+
+def test_scanner_finds_disc_games_in_the_folder_of_their_system(scraper, tmp_path):
+    root = tmp_path / "Games/ROMs"
+    for rel in ("ps1/Crash.cue", "ps1/Crash.bin", "ps2/Ico.iso", "gamecube/Wind.iso", "wii/Mario.wbfs", "psp/Kingdom.iso",
+                "xbox/Halo.iso", "genesis/Sonic.bin", "nds/Dark.NDS"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(b"x")
+    got = sorted((r.system, r.name) for r in scraper.ROMScanner(str(root)).scan())
+    assert got == sorted([("ps1", "Crash"), ("ps2", "Ico"), ("gamecube", "Wind"), ("wii", "Mario"), ("psp", "Kingdom"),
+                          ("xbox", "Halo"), ("genesis", "Sonic"), ("nds", "Dark")])
+
+
+def test_covers_from_different_services_or_urls_never_share_a_file(scraper, tmp_path, monkeypatch):
+    payloads = {"https://a.example/x.png": b"AAA", "https://b.example/x.png": b"BBB", "https://c.example/y.png": b"CCC"}
+
+    class PerUrl(RoutedSession):
+        def get(self, url, **kw):
+            return RoutedResponse(payloads[url])
+
+    monkeypatch.setattr(scraper, "aiohttp", types.SimpleNamespace(
+        ClientSession=PerUrl, ClientError=Exception, TCPConnector=lambda **kw: None, ClientTimeout=lambda **kw: None))
+    dl = scraper.ArtworkDownloader(str(tmp_path / "art"))
+
+    def cover(source, source_id, url):
+        meta = scraper.GameMetadata(source=source, source_id=source_id, name="g", cover_url=url)
+        return Path(asyncio.run(dl.download_artwork(meta, None)).local_cover)
+
+    one, two = cover("igdb", "500", "https://a.example/x.png"), cover("mobygames", "500", "https://b.example/x.png")
+    three = cover("igdb", "", "https://c.example/y.png")
+    assert len({one, two, three}) == 3
+    assert (one.read_bytes(), two.read_bytes(), three.read_bytes()) == (b"AAA", b"BBB", b"CCC")
+
+
+def test_steamgriddb_supplies_a_portrait_cover_and_encodes_the_search_text(scraper):
+    def route(method, url, params, body):
+        if "/search/autocomplete/" in url:
+            return {"data": [{"id": 7, "name": "AC/DC Game"}]}
+        return {"data": [{"url": "https://cdn.example/wide.png", "style": "alternate", "width": 920, "height": 430},
+                         {"url": "https://cdn.example/tall.png", "style": "alternate", "width": 600, "height": 900}]}
+
+    provider = scraper.SteamGridDBProvider({"steamgriddb_key": "k"})
+    provider.session = RoutedSession(route)
+    results = asyncio.run(provider.search("AC/DC? #1", "snes"))
+    assert results and results[0].cover_url == "https://cdn.example/tall.png"
+    search_url = provider.session.calls[0][1]
+    assert search_url.startswith("https://www.steamgriddb.com/api/v2/search/autocomplete/AC%2FDC")
+    assert "?" not in search_url and "#" not in search_url
+
+
+def test_igdb_sends_a_real_search_query_with_the_platform_filter(scraper):
+    def route(method, url, params, body):
+        return {"access_token": "t", "expires_in": 3600} if "twitch" in url else []
+
+    cases = {"nes": 18, "snes": 19, "nds": 20, "gamecube": 21, "gbc": 22, "gba": 24, "genesis": 29, "gb": 33, "psp": 38}
+    for system, platform in cases.items():
+        provider = scraper.IGDBProvider({"igdb_client_id": "a", "igdb_client_secret": "b"})
+        provider.session = RoutedSession(route)
+        asyncio.run(provider.search('Tom "Tiny" Jones', system))
+        body = [c[3] for c in provider.session.calls if "api.igdb.com" in c[1]][0]
+        assert body.startswith('search "Tom \\"Tiny\\" Jones"; fields '), body
+        assert f"where platforms = ({platform});" in body and "where search" not in body, (system, body)
+        assert body.rstrip().endswith("limit 20;")
+
+
+def test_thegamesdb_reads_the_front_boxart_from_the_include_block(scraper):
+    reply = {"code": 200, "data": {"count": 1, "games": [{"id": 121, "game_title": "Zelda", "release_date": "1991-04-13"}]},
+             "include": {"boxart": {"base_url": {"original": "https://cdn.thegamesdb.net/images/original/", "thumb": "x/"},
+                                    "data": {"121": [{"id": 1, "type": "boxart", "side": "back", "filename": "boxart/back/121-1.jpg"},
+                                                     {"id": 2, "type": "boxart", "side": "front", "filename": "boxart/front/121-1.jpg"}]}}}}
+    provider = scraper.TheGamesDBProvider({"thegamesdb_key": "k"})
+    provider.session = RoutedSession(lambda *a: reply)
+    results = asyncio.run(provider.search("Zelda", "snes"))
+    assert [r.cover_url for r in results] == ["https://cdn.thegamesdb.net/images/original/boxart/front/121-1.jpg"]
+    assert provider.session.calls[0][2]["include"] == "boxart"
+
+
+def test_the_ui_command_starts_the_window_outside_the_event_loop_with_clean_arguments(scraper, monkeypatch):
+    calls = []
+
+    def fake_main(argv=None):
+        calls.append((argv, asyncio._get_running_loop() is None))
+
+    monkeypatch.setitem(sys.modules, "ui", types.SimpleNamespace(main=fake_main))
+    monkeypatch.setattr(sys, "argv", ["richy-metadata", "ui", "--config", "/nope.json"])
+    scraper.cli()
+    assert calls == [(["--config", "/nope.json"], True)]
+
+
+def test_installed_launcher_uses_the_synchronous_entry_point():
+    assert "cli()" in (PKG / "bin/richy-metadata").read_text()
+    assert "asyncio.run(main())" not in (PKG / "bin/richy-metadata").read_text()
+
+
+WINDOW_DRIVER = r'''
+import asyncio, importlib.util, json, os, sqlite3, sys, types
+from pathlib import Path
+home, scraper_path, window_path = sys.argv[1:4]
+os.environ["HOME"] = home
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+
+class Resp:
+    status = 200
+    async def read(self): return b"image bytes"
+    async def __aenter__(self): return self
+    async def __aexit__(self, *e): return False
+
+
+class Sess:
+    def __init__(self, *a, **k): pass
+    def get(self, url, **kw): return Resp()
+    async def __aenter__(self): return self
+    async def __aexit__(self, *e): return False
+
+
+sys.modules["aiohttp"] = types.SimpleNamespace(ClientSession=Sess, ClientError=Exception, TCPConnector=lambda **k: None,
+                                               ClientTimeout=lambda **k: None)
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+m = load("metadata", scraper_path)
+ui = load("richy_ui", window_path)
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+out = {}
+
+rom_path = str(Path(home) / "Games/ROMs/snes/Zelda.sfc")
+meta = m.GameMetadata(source="igdb", source_id="42", name="Zelda", cover_url="https://cdn.example/z.png", matched_rom_path=rom_path)
+m.MetadataCache().set(rom_path, "hash1", meta)
+rom = m.ROMInfo(path=rom_path, filename="Zelda.sfc", extension=".sfc", size=1, md5="hash1", system="snes", name="Zelda")
+
+out["args"] = [vars(ui.parse_args([])), vars(ui.parse_args(["--config", "/x.json"]))]
+
+win = ui.MainWindow({})
+win.roms = [rom]
+win._display_metadata(meta)
+out["subtitle"] = win.game_subtitle.text()
+
+done = []
+worker = ui.ArtworkDownloadWorker({rom_path: meta})
+worker.finished.connect(lambda: done.append(1))
+worker.run()
+cached = m.MetadataCache().get(rom_path)
+out["cover_saved"] = bool(cached.local_cover) and Path(cached.local_cover).is_file()
+out["finished_after_download"] = len(done)
+
+async def boom(self, *a, **k): raise RuntimeError("network down")
+m.ArtworkDownloader.download_artwork = boom
+worker2 = ui.ArtworkDownloadWorker({rom_path: meta})
+done2 = []
+worker2.finished.connect(lambda: done2.append(1))
+worker2.run()
+out["finished_after_failure"] = len(done2)
+
+dlg = ui.MetadataEditorDialog(cached, None)
+dlg.name_edit.setText("Zelda II")
+dlg._save()
+with sqlite3.connect(m.MetadataCache().db_path) as conn:
+    row = conn.execute("SELECT rom_hash, metadata_json FROM metadata WHERE rom_path = ?", (rom_path,)).fetchone()
+out["edit"] = [row[0], json.loads(row[1])["name"], json.loads(row[1])["local_cover"] == cached.local_cover]
+print("RESULT " + json.dumps(out))
+'''
+
+
+def test_the_metadata_window_actions_work(tmp_path):
+    """Show a game, download its art, close the editor with Save: each of these used to raise (run apart from the other
+    tests because Qt allows one application object per process)."""
+    pytest.importorskip("PySide6")
+    driver = tmp_path / "driver.py"
+    driver.write_text(WINDOW_DRIVER)
+    home = tmp_path / "home"
+    home.mkdir()
+    r = subprocess.run([sys.executable, str(driver), str(home), str(SCRAPER), str(WINDOW)], capture_output=True, text=True,
+                       cwd=tmp_path, env={**os.environ, "PYTHONPATH": ""}, timeout=120)
+    assert r.returncode == 0, r.stderr[-3000:]
+    import json
+    out = json.loads([line for line in r.stdout.splitlines() if line.startswith("RESULT ")][0][7:])
+    assert out["args"][0]["config"].endswith("richy-metadata.json") and out["args"][1]["config"] == "/x.json"
+    assert "SNES" in out["subtitle"]
+    assert out["cover_saved"] is True and out["finished_after_download"] == 1
+    assert out["finished_after_failure"] == 1
+    assert out["edit"] == ["hash1", "Zelda II", True]

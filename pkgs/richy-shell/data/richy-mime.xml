@@ -48,6 +48,11 @@
     <glob weight="80" pattern="*.gba"/>
     <icon name="applications-games"/>
   </mime-type>
+  <mime-type type="application/x-richy-rom-nds">
+    <comment>Nintendo DS game</comment>
+    <glob weight="80" pattern="*.nds"/>
+    <icon name="applications-games"/>
+  </mime-type>
   <mime-type type="application/x-richy-rom-psp">
     <comment>PlayStation Portable game</comment>
     <glob weight="80" pattern="*.cso"/>

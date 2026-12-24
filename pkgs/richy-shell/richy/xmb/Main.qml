@@ -24,10 +24,25 @@ Window {
         popupOpen = false
         if (mode === "full") mode = "dock"
     }
+    // The categories can change under us (the first launched game adds a Recent row in front; the once-a-minute reload can add
+    // or remove others), so the open category is remembered by its id and found again after every change, never by position.
+    property string catId: ""
+    function indexOfCat(id, fallback) {
+        for (var k = 0; k < categories.length; k++) if (categories[k].id === id) return k
+        return fallback
+    }
+    onCatChanged: catId = (cat >= 0 && cat < categories.length) ? categories[cat].id : ""
+    onCategoriesChanged: {
+        if (catId === "" || categories.length === 0) return
+        var k = indexOfCat(catId, Math.min(cat, categories.length - 1))
+        if (k !== cat) cat = k
+    }
     function openCategory(i, cx) {
         if (popupOpen && cat === i) { popupOpen = false; return }
+        var wanted = (i >= 0 && i < categories.length) ? categories[i].id : ""     // the one that was clicked, in the list the dock shows
         host.reload()
-        cat = i; sel = 0; popupX = cx; popupOpen = true
+        cat = wanted ? indexOfCat(wanted, i) : i
+        sel = 0; popupX = cx; popupOpen = true
         keys.forceActiveFocus()
     }
     function toggleFull() {

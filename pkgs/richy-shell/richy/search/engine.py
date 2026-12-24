@@ -216,7 +216,8 @@ def default_file_roots() -> list:
 
 def build_index(env, file_roots=None, recents_path=None) -> Index:
     from .. import library
-    items = [it for cat in library.build_categories(env) for it in cat["items"]]
+    # The Recent row only repeats games that already sit in their own category, so it is not indexed a second time.
+    items = [it for cat in library.build_categories(env) if cat["id"] != "recent" for it in cat["items"]]
     items += scan_files(default_file_roots() if file_roots is None else file_roots)
     path = recents_path if recents_path is not None else Path.home() / ".local/state/richy/search-recent.json"
     return Index(items, Recents(path))

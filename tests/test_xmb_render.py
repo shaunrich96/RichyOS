@@ -124,3 +124,46 @@ def test_recent_row_has_its_own_icon_and_renders():
         assert distinct_colors(img) > 60
     finally:
         c.close()
+
+
+def _live_dock(tmp_path, monkeypatch):
+    from tests.test_library import recent_env
+    from richy import library
+    env = recent_env(tmp_path)
+    monkeypatch.setattr(library.Paths, "default", classmethod(lambda cls: env))
+    monkeypatch.setattr(xmb.windows, "running_items", lambda: [])
+    monkeypatch.setattr(xmb.subprocess, "Popen", lambda argv, **kw: None)
+    return env, xmb.create_app(demo=False, size=(1280, 720))
+
+
+def _open_category_id(c):
+    return c.host.categories[c.root.property("cat")]["id"]
+
+
+def test_clicking_a_category_right_after_the_first_launch_still_opens_that_category(tmp_path, monkeypatch):
+    """The first launch adds the Recent row in front, which shifts every other category by one position."""
+    from tests.test_library import rom_argv
+    env, c = _live_dock(tmp_path, monkeypatch)
+    try:
+        ids = [cat["id"] for cat in c.host.categories]
+        assert "recent" not in ids and "retro" in ids
+        clicked = ids.index("retro")
+        c.host.launch(rom_argv(env, "Beta"))
+        c.root.openCategory(clicked, 100)
+        assert [cat["id"] for cat in c.host.categories][0] == "recent"
+        assert _open_category_id(c) == "retro"
+    finally:
+        c.close()
+
+
+def test_a_background_reload_keeps_the_open_category_open(tmp_path, monkeypatch):
+    from tests.test_library import rom_argv
+    env, c = _live_dock(tmp_path, monkeypatch)
+    try:
+        c.root.openCategory([cat["id"] for cat in c.host.categories].index("retro"), 100)
+        assert _open_category_id(c) == "retro"
+        c.host.launch(rom_argv(env, "Beta"))
+        c.host.reload()                       # what the once-a-minute timer does
+        assert c.host.categories[0]["id"] == "recent" and _open_category_id(c) == "retro"
+    finally:
+        c.close()

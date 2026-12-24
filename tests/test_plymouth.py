@@ -100,17 +100,45 @@ def test_enable_refuses_a_missing_file(tmp_path):
     assert "nope.conf" in r.stderr
 
 
-def test_enable_handles_multiline_and_commented_hooks(tmp_path):
+def test_enable_handles_a_multiline_array_with_comments_and_a_commented_example(tmp_path):
     text = ("# Example, do not edit:\n"
             "#HOOKS=(base udev autodetect)\n"
-            "   HOOKS=(base   # the early hook comes next\n"
+            "   HOOKS=(base   # the early hook comes next (really)\n"
             "          udev   # udev here is real\n"
-            "          autodetect modconf block filesystems)\n"
-            "HOOKS=(base udev second-line-must-not-change)\n")
+            "          autodetect modconf block filesystems)\n")
     conf = conf_file(tmp_path, text)
     r = run_helper(conf, tmp_path)
     assert r.returncode == 0, r.stderr
     assert conf.read_text() == text.replace("udev   # udev here is real", "udev plymouth   # udev here is real")
+
+
+def test_enable_edits_the_hooks_assignment_the_shell_will_actually_use(tmp_path):
+    """mkinitcpio.conf is a shell script: when HOOKS is assigned twice, the last assignment wins."""
+    text = "HOOKS=(base udev first-one-is-overridden)\nHOOKS=(base udev autodetect block)\n"
+    conf = conf_file(tmp_path, text)
+    assert run_helper(conf, tmp_path).returncode == 0
+    assert conf.read_text() == "HOOKS=(base udev first-one-is-overridden)\nHOOKS=(base udev plymouth autodetect block)\n"
+
+
+def test_enable_refuses_hooks_that_are_added_to_later_in_the_file(tmp_path):
+    text = "HOOKS=(base udev autodetect)\nHOOKS+=(lvm2)\n"
+    conf = conf_file(tmp_path, text)
+    r = run_helper(conf, tmp_path)
+    assert r.returncode != 0 and "+=" in r.stderr
+    assert conf.read_text() == text
+
+
+@pytest.mark.parametrize("text", [
+    "HOOKS=(base udev # was (old)\n       plymouth autodetect)\n",       # a bracket inside a comment must not end the array
+    'HOOKS=(base udev "plymouth" autodetect)\n',                          # quoted entry
+    "HOOKS=(base udev 'plymouth' autodetect)\n",
+], ids=["bracket-in-comment", "double-quoted", "single-quoted"])
+def test_enable_never_inserts_plymouth_a_second_time(tmp_path, text):
+    conf = conf_file(tmp_path, text)
+    r = run_helper(conf, tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "already" in r.stdout
+    assert conf.read_text() == text
 
 
 def test_enable_ignores_udev_that_only_appears_in_a_comment_inside_the_array(tmp_path):
@@ -229,7 +257,7 @@ def test_theme_script_is_written_in_plymouth_script_not_javascript():
     assert "Window.SetBackgroundTopColor" in code
 
 
-def test_theme_script_only_loads_images_the_package_renders():
+def test_theme_script_only_loads_images_the_package_ships():
     code = (PKG / "data/scripts/richyos.script").read_text()
     names = set(re.findall(r'Image\("([^"]+)"\)', code))
     assert names, "the script shows images"
@@ -246,36 +274,55 @@ def test_theme_images_are_plain_vector_files():
             assert bad not in text, f"{n}.svg: {bad}"
 
 
-def run_pkgbuild(tmp_path):
-    """Run the PKGBUILD's build() and package() with a recording rsvg-convert, return (pkgdir, depends, makedepends, calls)."""
-    srcdir, pkgdir, bin_dir = tmp_path / "src", tmp_path / "pkg", tmp_path / "stubs"
+def png_size(path: Path):
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG"
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def run_package(tmp_path):
+    """Run the PKGBUILD's package() as makepkg would; return (pkgdir, depends, makedepends, has_build_function)."""
+    srcdir, pkgdir = tmp_path / "src", tmp_path / "pkg"
     srcdir.mkdir(), pkgdir.mkdir()
-    calls = tmp_path / "rsvg.log"
-    stub_command(bin_dir, "rsvg-convert",
-                 'while [ $# -gt 0 ]; do case "$1" in -w) w=$2; shift 2;; -h) h=$2; shift 2;; -o) out=$2; shift 2;; '
-                 '*) in=$1; shift;; esac; done\n'
-                 f'echo "$w $h $in" >> "{calls}"\nprintf "PNG %sx%s" "$w" "$h" > "$out"\n')
-    script = ('set -e; startdir="$1"; srcdir="$2"; pkgdir="$3"; cd "$srcdir"; source "$startdir/PKGBUILD"; build; package; '
-              'echo "NAME=$pkgname"; echo "DEPENDS=${depends[*]}"; echo "MAKEDEPENDS=${makedepends[*]}"')
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
-    out = subprocess.run(["bash", "-c", script, "bash", str(PKG), str(srcdir), str(pkgdir)], capture_output=True, text=True, env=env)
+    script = ('set -e; startdir="$1"; srcdir="$2"; pkgdir="$3"; cd "$srcdir"; source "$startdir/PKGBUILD"; package; '
+              'echo "DEPENDS=${depends[*]}"; echo "MAKEDEPENDS=${makedepends[*]}"; '
+              'echo "BUILD=$(declare -F build >/dev/null && echo yes || echo no)"')
+    out = subprocess.run(["bash", "-c", script, "bash", str(PKG), str(srcdir), str(pkgdir)], capture_output=True, text=True,
+                         env={**os.environ, "PATH": "/usr/bin:/bin"})
     assert out.returncode == 0, out.stderr
     meta = dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
-    return pkgdir, meta["DEPENDS"].split(), meta["MAKEDEPENDS"].split(), calls.read_text().splitlines()
+    return pkgdir, meta["DEPENDS"].split(), meta["MAKEDEPENDS"].split(), meta["BUILD"] == "yes"
 
 
-def test_plymouth_package_builds_pngs_and_installs_the_theme_and_helper(tmp_path):
-    pkg, depends, makedepends, calls = run_pkgbuild(tmp_path)
+def test_the_committed_pngs_have_the_sizes_the_script_expects():
+    for name, size in THEME_IMAGES.items():
+        assert png_size(PKG / f"data/images/{name}.png") == size, name
+
+
+def test_the_text_pictures_are_not_clipped_at_the_edges():
+    """The tagline used to be wider than its picture ('owered by Arch Linu')."""
+    from PySide6.QtGui import QImage
+    for name in ("richyos_logo", "richyos_text"):
+        img = QImage(str(PKG / f"data/images/{name}.png"))
+        assert not img.isNull()
+        w, h = img.width(), img.height()
+        edge = [img.pixelColor(x, y).alpha() for x in (0, 1, w - 2, w - 1) for y in range(h)]
+        assert max(edge) == 0, f"{name}.png has ink touching its left or right edge"
+        ink = sum(1 for x in range(0, w, 2) for y in range(0, h, 2) if img.pixelColor(x, y).alpha() > 128)
+        assert ink > 40, f"{name}.png looks empty"
+
+
+def test_plymouth_package_installs_the_theme_and_helper_and_needs_no_build_tools(tmp_path):
+    pkg, depends, makedepends, has_build = run_package(tmp_path)
     theme = pkg / THEME_DIR
     assert (theme / "richyos.plymouth").read_text() == (PKG / "data/richyos.plymouth").read_text()
     assert (theme / "scripts/richyos.script").read_text() == (PKG / "data/scripts/richyos.script").read_text()
-    for name, (w, h) in THEME_IMAGES.items():
-        assert (theme / f"images/{name}.png").read_text() == f"PNG {w}x{h}"
-    assert sorted(c.split()[:2] for c in calls) == sorted([str(w), str(h)] for w, h in THEME_IMAGES.values())
-    assert all(c.split()[2].startswith(str(PKG / "data/images")) for c in calls), "sources come from the package folder"
+    for name in THEME_IMAGES:
+        assert (theme / f"images/{name}.png").read_bytes() == (PKG / f"data/images/{name}.png").read_bytes()
     helper = pkg / "usr/bin/richy-plymouth-enable"
     assert helper.is_file() and os.access(helper, os.X_OK)
-    assert "plymouth" in depends and "librsvg" in makedepends
+    assert "plymouth" in depends
+    assert not has_build and makedepends == [], "the pictures are committed, so building needs no librsvg and no fonts"
 
 
 def test_plymouth_sources_are_not_in_a_folder_makepkg_wipes():
