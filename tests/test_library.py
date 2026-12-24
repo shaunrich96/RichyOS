@@ -258,3 +258,107 @@ def test_build_categories_hands_the_scraper_cache_to_the_retro_row(tmp_path):
     assert [i["icon"] for i in retro["items"]] == [str(cover)]
     assert Paths.default().metadata_db.name == "metadata.db"
     assert str(Paths.default().metadata_db).endswith(".local/share/richyos/metadata.db")
+
+
+# ---- the Recent row ----------------------------------------------------------------------------------------------
+
+def recent_env(tmp_path, names=("Alpha", "Beta", "Gamma")):
+    rom_root = tmp_path / "ROMs"
+    (rom_root / "nes").mkdir(parents=True, exist_ok=True)
+    for n in names:
+        (rom_root / "nes" / f"{n}.nes").write_bytes(b"x")
+    return Paths(home=tmp_path, rom_root=rom_root, app_dirs=[], steam_roots=[], windows_registry=tmp_path / "w.json",
+                 vita_root=tmp_path / "vita", recent_file=tmp_path / "state" / "recent.json")
+
+
+def rom_argv(env, name):
+    return ["richy-rom", str(env.rom_root / "nes" / f"{name}.nes")]
+
+
+def recent_titles(env):
+    cats = build_categories(env)
+    rec = [c for c in cats if c["id"] == "recent"]
+    return [i["title"] for i in rec[0]["items"]] if rec else None
+
+
+def test_recent_row_is_absent_until_something_is_launched(tmp_path):
+    env = recent_env(tmp_path)
+    assert recent_titles(env) is None
+    assert [c["id"] for c in build_categories(env)][0] == "games"
+
+
+def test_launching_puts_the_game_first_in_a_recent_row_without_repeats(tmp_path):
+    env = recent_env(tmp_path)
+    for name in ("Alpha", "Beta", "Alpha"):
+        assert library.remember_launch(env, build_categories(env), rom_argv(env, name)) is True
+    cats = build_categories(env)
+    assert cats[0]["id"] == "recent" and cats[0]["title"] == "Recent" and cats[0]["icon"] == "recent"
+    assert recent_titles(env) == ["Alpha", "Beta"]
+    first = cats[0]["items"][0]
+    assert first["argv"] == rom_argv(env, "Alpha") and first["subtitle"] == "Nintendo Entertainment System"
+    original = next(i for c in cats if c["id"] == "retro" for i in c["items"] if i["title"] == "Alpha")
+    assert first == original and first is not original      # a copy, so later edits to one row never touch the other
+
+
+def test_recent_keeps_the_newest_twelve(tmp_path):
+    names = [f"Game{i:02d}" for i in range(14)]
+    env = recent_env(tmp_path, names)
+    for n in names:
+        library.remember_launch(env, build_categories(env), rom_argv(env, n))
+    assert recent_titles(env) == [f"Game{i:02d}" for i in range(13, 1, -1)]
+
+
+def test_settings_power_and_unknown_programs_are_never_remembered(tmp_path):
+    env = recent_env(tmp_path)
+    cats = build_categories(env)
+    for cid in ("settings", "power"):
+        argv = next(c for c in cats if c["id"] == cid)["items"][0]["argv"]
+        assert library.remember_launch(env, cats, argv) is False
+    assert library.remember_launch(env, cats, ["not-in-the-menu"]) is False
+    assert not env.recent_file.exists() and recent_titles(env) is None
+
+
+def test_launching_from_the_recent_row_moves_the_original_to_the_top(tmp_path):
+    env = recent_env(tmp_path)
+    for name in ("Alpha", "Beta"):
+        library.remember_launch(env, build_categories(env), rom_argv(env, name))
+    library.remember_launch(env, build_categories(env), build_categories(env)[0]["items"][1]["argv"])   # Alpha, row 2
+    assert recent_titles(env) == ["Alpha", "Beta"]
+
+
+def test_games_that_disappeared_are_not_shown_but_come_back_with_their_file(tmp_path):
+    env = recent_env(tmp_path)
+    for name in ("Alpha", "Beta"):
+        library.remember_launch(env, build_categories(env), rom_argv(env, name))
+    (env.rom_root / "nes" / "Beta.nes").unlink()
+    assert recent_titles(env) == ["Alpha"]
+    (env.rom_root / "nes" / "Beta.nes").write_bytes(b"x")
+    assert recent_titles(env) == ["Beta", "Alpha"]
+
+
+def test_a_bad_history_file_never_breaks_the_menu_or_launching(tmp_path):
+    env = recent_env(tmp_path)
+    env.recent_file.parent.mkdir(parents=True)
+    for junk in ("", "{not json", "[]", '{"recent": 5}', '{"recent": [1, null, {"a": 1}]}', "\x00\x01"):
+        env.recent_file.write_text(junk)
+        assert recent_titles(env) is None
+        assert library.remember_launch(env, build_categories(env), rom_argv(env, "Alpha")) is True
+        assert recent_titles(env) == ["Alpha"]
+
+
+def test_an_unwritable_history_location_is_not_an_error(tmp_path):
+    env = recent_env(tmp_path)
+    blocker = tmp_path / "state"
+    blocker.write_text("a file where the folder should be")
+    assert library.remember_launch(env, build_categories(env), rom_argv(env, "Alpha")) is False
+    env.recent_file = None
+    assert library.remember_launch(env, build_categories(env), rom_argv(env, "Alpha")) is False
+    assert recent_titles(env) is None
+    assert Paths.default().recent_file.name == "recent.json"
+    assert str(Paths.default().recent_file).endswith(".local/share/richy/recent.json")
+
+
+def test_remembering_leaves_no_temp_files_behind(tmp_path):
+    env = recent_env(tmp_path)
+    library.remember_launch(env, build_categories(env), rom_argv(env, "Alpha"))
+    assert [p.name for p in env.recent_file.parent.iterdir()] == ["recent.json"]

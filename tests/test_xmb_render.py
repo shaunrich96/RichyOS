@@ -75,3 +75,52 @@ def test_dock_icons_magnify_under_the_pointer(ctx):
     QTest.mouseMove(root, QPoint(5, 5))
     xmb._settle(300)
     assert dock.property("peakScale") == 1
+
+
+def _host_with_env(monkeypatch, env, started):
+    from richy import library
+    monkeypatch.setattr(library.Paths, "default", classmethod(lambda cls: env))
+    monkeypatch.setattr(xmb.windows, "running_items", lambda: [])
+    monkeypatch.setattr(xmb.subprocess, "Popen", lambda argv, **kw: started.append(argv))
+    return xmb.Host(demo=False)
+
+
+def test_launching_from_the_dock_is_remembered_but_the_demo_never_touches_disk(tmp_path, monkeypatch):
+    from tests.test_library import recent_env, rom_argv
+    env = recent_env(tmp_path)
+    started = []
+    host = _host_with_env(monkeypatch, env, started)
+    host.launch(rom_argv(env, "Beta"))
+    assert started == [rom_argv(env, "Beta")]
+    host.reload()
+    assert host.categories[0]["id"] == "recent" and [i["title"] for i in host.categories[0]["items"]] == ["Beta"]
+    demo = xmb.Host(demo=True)
+    demo.launch(["richy-rom", "Pixel Quest"])
+    assert not (tmp_path / "state").exists() or [p.name for p in (tmp_path / "state").iterdir()] == ["recent.json"]
+    assert demo.categories[0]["id"] != "recent"
+
+
+def test_a_program_that_fails_to_start_is_not_remembered(tmp_path, monkeypatch):
+    from tests.test_library import recent_env, rom_argv
+    env = recent_env(tmp_path)
+    host = _host_with_env(monkeypatch, env, [])
+
+    def boom(argv, **kw):
+        raise OSError("no such program")
+    monkeypatch.setattr(xmb.subprocess, "Popen", boom)
+    host.launch(rom_argv(env, "Beta"))
+    assert not env.recent_file.exists()
+
+
+def test_recent_row_has_its_own_icon_and_renders():
+    assert (Path(xmb.__file__).parent / "assets" / "recent.svg").is_file()
+    c = xmb.create_app(demo=True, size=(1280, 720))
+    try:
+        recent = {"id": "recent", "title": "Recent", "icon": "recent",
+                  "items": [{"id": "rom:x", "title": "Pixel Quest", "subtitle": "NES", "icon": "", "argv": ["richy-rom", "x"]}]}
+        c.host._cats = [recent] + c.host._cats
+        c.host.categoriesChanged.emit()
+        img = xmb.render(c, mode="full", cat=0)
+        assert distinct_colors(img) > 60
+    finally:
+        c.close()

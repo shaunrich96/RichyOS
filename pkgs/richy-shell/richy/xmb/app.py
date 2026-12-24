@@ -65,6 +65,7 @@ class Host(QObject):
         self.launched = []
         self.window = None
         self._cats = []
+        self._env = None
         self.reload()
 
     @Property("QVariantList", notify=categoriesChanged)
@@ -76,7 +77,7 @@ class Host(QObject):
         if self.demo:
             cats = demo_categories()
         else:
-            env = library.Paths.default()
+            env = self._env = library.Paths.default()
             env.ensure_dirs()
             cats = library.build_categories(env)
             running = windows.running_items()
@@ -97,6 +98,8 @@ class Host(QObject):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
             print(f"richy-xmb: cannot start {argv[0]}: {e}", file=sys.stderr)
+            return
+        library.remember_launch(self._env, self._cats, argv)      # shows up in the Recent row next time the menu opens
 
     @Slot("QVariantList")
     def setInputRects(self, rects):

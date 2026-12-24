@@ -11,6 +11,7 @@ import os
 import struct
 import re
 import sqlite3
+import tempfile
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +31,7 @@ class Paths:
     app_dirs: list = field(default_factory=list)
     vita_root: Path = None
     metadata_db: Path = None      # the richy-metadata scraper's cache (cover art); read-only here
+    recent_file: Path = None      # ids of the last things launched from the menu, newest first
 
     @classmethod
     def default(cls):
@@ -45,6 +47,7 @@ class Paths:
                       home / ".local/share/flatpak/exports/share/applications"],
             vita_root=Path(os.environ.get("RICHY_VITA3K_DIR", home / ".local/share/Vita3K/Vita3K")),
             metadata_db=home / ".local/share/richyos/metadata.db",
+            recent_file=home / ".local/share/richy/recent.json",
         )
 
     def ensure_dirs(self):
@@ -241,7 +244,64 @@ def _power():
     ]
 
 
+RECENT_MAX = 12
+_NOT_REMEMBERED = ("recent", "running", "settings", "power")     # rows whose items are not "games you played"
+
+
+def _remembered_items(categories):
+    return [i for c in categories if c["id"] not in _NOT_REMEMBERED for i in c["items"]]
+
+
+def _read_recent(path) -> list:
+    try:
+        ids = json.loads(Path(path).read_text()).get("recent")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
+
+
+def remember_launch(env: Paths, categories, argv) -> bool:
+    """Note that the menu item with this argv was just launched. Never raises; False when nothing was saved."""
+    if not env.recent_file:
+        return False
+    argv = list(argv)
+    item = next((i for i in _remembered_items(categories) if i["argv"] == argv), None)
+    if item is None:
+        return False
+    path = Path(env.recent_file)
+    ids = [item["id"]] + [i for i in _read_recent(path) if i != item["id"]]
+    tmp = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False) as f:
+            tmp = f.name
+            json.dump({"recent": ids[:RECENT_MAX]}, f)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return False
+
+
+def _recent_category(env: Paths, categories):
+    if not env.recent_file:
+        return None
+    by_id = {i["id"]: i for i in _remembered_items(categories)}
+    items = [dict(by_id[i]) for i in _read_recent(env.recent_file) if i in by_id][:RECENT_MAX]
+    return {"id": "recent", "title": "Recent", "icon": "recent", "items": items} if items else None
+
+
 def build_categories(env: Paths) -> list:
+    cats = _build_categories(env)
+    recent = _recent_category(env, cats)
+    return [recent] + cats if recent else cats
+
+
+def _build_categories(env: Paths) -> list:
     return [
         {"id": "games", "title": "Games", "icon": "games", "items": scan_steam(env.steam_roots)},
         {"id": "windows", "title": "Windows", "icon": "windows", "items": scan_windows(env.windows_registry)},

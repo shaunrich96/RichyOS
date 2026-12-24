@@ -23,7 +23,7 @@ var NEON = "#00e5ff";
 function month(m) { return MONTHS[((m % 12) + 12) % 12]; }
 
 var TINTS = { games: "#2f6bff", windows: "#00b4ff", retro: "#7a5cff", apps: "#00e5ff", settings: "#5f7ea8",
-              power: "#ff3b6b", running: "#19c9ff" };
+              power: "#ff3b6b", running: "#19c9ff", recent: "#3fa9ff" };
 function catTint(id) { return TINTS[id] || "#7d7d85"; }
 
 var HINTS = {
