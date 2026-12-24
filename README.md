@@ -13,9 +13,9 @@ a GPU or a controller, so it was never booted. Read [Untested here](#untested-he
 | Area | What |
 |---|---|
 | Desktop | Plasma 6 (Wayland), WhiteSur look + `RichyNeon` colour scheme (near-black, `#00e5ff` accent), traffic-light buttons on the left, top bar with menu/tray/clock, desktop clock. Orbitron (titles, clock) + Exo 2 (UI). Black macOS cursor (`apple_cursor`) |
-| XMB | Dock at the bottom with icon magnification. Click an icon = XMB-style list. `Meta+X` (or tap Guide/Back on a pad) = full-screen XMB. Categories: Recent, Games (Steam), Windows, Retro, Apps, Settings, Power, Running. **Recent** lists the last things you launched from the dock (only shown once there is one) |
-| Search | Spotlight-style overlay: apps, games, ROMs, files, settings, power, calculator, web. `Meta+Space` or the pad's Menu/Options/Start button |
-| Windows | `richy-run` + umu-launcher + Proton-GE, one Wine prefix per program name (so two different `setup.exe` files share one); `.exe`/`.msi` registered with MIME and binfmt, so double-click or `./setup.exe` |
+| XMB | Dock at the bottom with icon magnification. Click an icon = XMB-style list. `Meta+X` (or tap Guide/Back on a pad) = full-screen XMB; on a pad the D-pad moves, A opens and B goes back. Categories: Recent, Games (Steam), Windows, Retro, Apps, Settings, Power, Running. **Recent** lists the last things you launched from the dock (only shown once there is one) |
+| Search | Spotlight-style overlay: apps, games, ROMs, files, settings, power, calculator, web. `Meta+Space` or the pad's Menu/Options/Start button. On a pad, **X** opens an on-screen keyboard (D-pad moves, A types, B closes it) |
+| Windows | `richy-run` + umu-launcher + Proton-GE, one Wine prefix per program (a generic file name such as `setup.exe` is told apart by the folder it sits in, so two different installers never share one); `.exe`/`.msi` registered with MIME and binfmt, so double-click or `./setup.exe` |
 | Retro, own player | NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Genesis, N64, PS1 |
 | Retro, standalone | Nintendo DS (melonDS), PS2 (PCSX2), PSP (PPSSPP), PS Vita (Vita3K, experimental), GameCube + Wii (Dolphin), original Xbox (xemu) |
 | Cover art | `richy-metadata` downloads covers for your ROMs from IGDB, TheGamesDB, SteamGridDB or MobyGames (you bring your own API keys); the dock shows them on the ROM tiles. See [Cover art](#cover-art) |
@@ -60,6 +60,7 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
 | A | Cross | Confirm (Enter) |
 | B | Circle | Back (Esc) |
 | Y | Triangle | Middle click |
+| X | Square | Tab (in Search: on-screen keyboard on/off) |
 | Left stick | Left stick | Scroll |
 | D-pad | D-pad | Arrow keys |
 | Menu / Start | Options | **Search** (Spotlight) |
@@ -91,14 +92,17 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
   or double-click one anywhere. They appear under *Retro* in the XMB and in Search.
 - **BIOS** (not included, bring your own): PS1 → `~/Games/BIOS/scph*.bin`; PS2 → a BIOS image in `~/Games/BIOS/ps2/`;
   original Xbox → the MCPX boot ROM, flash BIOS and a hard-disk image in `~/Games/BIOS/xbox/`. GameCube/Wii need none.
-- **Nintendo DS**: `.nds` through the standalone **melonDS** (an optional dependency of `richy-shell`; install it yourself). It starts
-  with just the ROM path, no flags. melonDS may want its own BIOS/firmware files: set them up once in its settings.
+- **Nintendo DS**: `.nds` through the standalone **melonDS**, started fullscreen with `melonDS -f <rom>` (`-f` exists since melonDS 0.9.5:
+  https://melonds.kuribo64.net/comments.php?id=174). It is an optional dependency of `richy-shell` and lives in the **AUR**
+  (`melonds`, or `melonds-git`), not in the official repos, so install it yourself. melonDS needs BIOS and firmware files dumped from
+  a real console: set them up once in its settings.
 - **PSP**: `.iso`/`.cso`; a `.pbp` counts as PS1 unless it sits in a `psp/` folder.
 - **GameCube / Wii**: `.iso .gcm .gcz .ciso .tgc .rvz .wbfs .wia .wad` through Dolphin. **Xbox 360 is not supported** (no usable emulator).
 - **Vita**: install the game once in Vita3K (`.vpk`/`.zip`/`.pkg` open its installer, firmware needed); it then shows in the XMB.
 - **Built-in player keys**: Esc quit, F5 save state, F7 load state, F11 fullscreen; keyboard: arrows, Z/X/A/S, Q/W/E/R, Enter, Right-Shift.
   On a pad: **Guide**, or **Select/Back + Start**, quits; **Select + R1** saves a state, **Select + L1** loads it.
-  One player only (every pad drives player 1). Saves live in `~/Games/Saves/<system>/`.
+  Several players: the keyboard and the first pad are player 1, each further pad is the next player, in the order they were plugged in
+  (up to 8; whether a game uses them is up to the game). Saves live in `~/Games/Saves/<system>/`.
 - **Windows programs**: double-click the `.exe`/`.msi`; or XMB → Settings → Run Windows Program.
 
 ### Cover art
@@ -121,15 +125,20 @@ the ROM's tile; a ROM with no cover, or a missing or damaged database, just keep
 2. `richy-metadata scan` lists what it finds in `~/Games/ROMs`; `richy-metadata fetch` looks the games up;
    `richy-metadata download` saves the covers. `richy-metadata ui` (or the *RichyOS Metadata Manager* app) is the same in a window.
 3. The dock rereads its lists whenever you open a category or the full XMB (and once a minute), so new covers appear on their own.
+   A ROM you move to another folder keeps its cover (it is found again by its fingerprint; a copy gets its own entry). Images over
+   25 MiB are refused, and files over 64 MiB are fingerprinted from their size plus the first and last 4 MiB so a scan stays quick.
 
 ### Boot splash
 Installing `richy-plymouth` only puts the theme on disk. To switch it on, run `sudo richy-plymouth-enable`: it adds `plymouth` to the
 `HOOKS` line of `/etc/mkinitcpio.conf` (right after `udev` or `systemd`; the old file is kept as `mkinitcpio.conf.richy-bak`),
-makes `richyos` the Plymouth theme and rebuilds the initramfs. It refuses, and changes nothing, on a file it does not understand (no `HOOKS=` line, a `HOOKS+=` line, no `udev` or `systemd` hook, an unclosed list). It edits the last `HOOKS=` line, the one the shell uses, and does not read the drop-in files in `/etc/mkinitcpio.conf.d/`.
+makes `richyos` the Plymouth theme and rebuilds the initramfs. It refuses, and changes nothing, on a file it does not understand (no `HOOKS=` line, a `HOOKS+=` line, no `udev` or `systemd` hook, an unclosed list). mkinitcpio reads the drop-in files in `/etc/mkinitcpio.conf.d/*.conf` after the main file and they win, so the helper reads them
+too: it edits the last plain `HOOKS=` line that will really be used, in whichever file it is in (it says which), and refuses if a
+later `HOOKS+=` line would undo it.
 It never touches your bootloader: add `splash` (usually with `quiet`) to your kernel command line yourself; the command prints how.
 To go back, copy the `.richy-bak` file over `mkinitcpio.conf` and run `sudo mkinitcpio -P`. On an encrypted disk the splash has
 no passphrase prompt of its own: press `Esc` to see the text prompt. For a dry run, `RICHY_PLYMOUTH_DRYRUN=1` skips the theme and
-initramfs step and `RICHY_MKINITCPIO_CONF=/path` points it at another file.
+initramfs step and `RICHY_MKINITCPIO_CONF=/path` points it at another file (then no drop-ins are read, unless you also set
+`RICHY_MKINITCPIO_DROPINS=/folder`).
 
 ### Apps and updates
 - **Steam** (native package, updates itself). **Epic Games** through **Heroic** (an unofficial launcher; Epic ships none for Linux).
@@ -154,7 +163,9 @@ Waydroid needs kernel binder support: the stock Arch kernel has it built in sinc
 only the token (`~/.config/richy/retroachievements.json`, mode 0600). After that, every achievement you unlock in the built-in
 player pops up as a notification with its badge and a chime. `richy-achievements test-popup` shows what it looks like,
 `status` and `logout` do what they say. It uses the official `rcheevos` library, **softcore** mode (save states stay on).
-Games RetroAchievements doesn't recognise simply give no popups. **PCSX2, PPSSPP and Dolphin** have their own
+Games RetroAchievements doesn't recognise simply give no popups. An achievement you unlock while offline (or while the server
+doesn't answer) is kept in `~/.local/state/richy/ra-pending.json` and sent the next time you play and sign in. Loading a save state
+restarts the trophy tracking, so the jump in memory can't unlock one. **PCSX2, PPSSPP and Dolphin** have their own
 RetroAchievements settings: sign in inside each emulator (RichyOS doesn't set that up; check your version supports it).
 
 ### Discord status
@@ -190,18 +201,18 @@ Because the histories are joined, a pull request from `RichyOS_Ver.Claw` into `m
 ## Environment variables
 
 `RICHY_LIBRETRO_DIR` (cores, default `/usr/lib/libretro`), `RICHY_BIOS_DIR`, `RICHY_DATA_DIR`, `RICHY_PROTON_DIR`,
-`RICHY_VITA3K_DIR`, `RICHY_RCHEEVOS_LIB`, `RICHY_DISCORD_CLIENT_ID`, `RICHY_MKINITCPIO_CONF` and `RICHY_PLYMOUTH_DRYRUN` (boot splash helper),
+`RICHY_VITA3K_DIR`, `RICHY_RCHEEVOS_LIB`, `RICHY_DISCORD_CLIENT_ID`, `RICHY_MKINITCPIO_CONF`, `RICHY_MKINITCPIO_DROPINS` and `RICHY_PLYMOUTH_DRYRUN` (boot splash helper),
 and for the builder `RICHY_BUILD_DIR`, `RICHY_RELENG_DIR`.
 
 ## Packages that are not in the official repos
 
 AUR: `pcsx2`, `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
-`ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`; `melonds` for Nintendo DS (its package name was not checked).
+`ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`; `melonds` (or `melonds-git`) for Nintendo DS; the official `extra` repo only has the `libretro-melonds` core, which this build does not use.
 Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-apps`, `richy-metadata`, `richy-plymouth`, `richy-rcheevos` (vendored RetroAchievements `rcheevos`, MIT, in `third_party/`).
 
 ## Tested here
 
-`./venv/bin/python -m pytest` (594 tests): system detection, library scanning, ROM and Windows launchers (command
+`./venv/bin/python -m pytest` (652 tests): system detection, library scanning, ROM and Windows launchers (command
 construction), cover art on ROM tiles against made-up scraper databases (missing, damaged, locked, pointing at missing files), the
 Recent row (history file handling), the scraper's config, the fetch-then-download commands end to end, its window's actions (offscreen), artwork file names and installed command (with the network library
 replaced by a stand-in), the boot splash helper on made-up `mkinitcpio.conf` files (including comments, several lines, symlinks,
@@ -222,10 +233,12 @@ Everything below needs a real Arch machine and hardware, and none of it has run:
 - `customize_airootfs.sh` is gone upstream, so users/services/home are done with files and symlinks.
 - Real libretro cores driven by our player, including OpenGL for N64/PS1-HW.
 - Command lines for PCSX2, PPSSPP, Vita3K (flags from forum reports), Dolphin and xemu; the xemu firmware autoconfiguration.
-- **Nintendo DS**: melonDS's package name, that it starts a ROM given only its path, and its BIOS/firmware needs.
+- **Nintendo DS**: that `melonDS -f <rom>` really starts the game fullscreen on your version (the flag is documented, the
+  command was never run), and its BIOS/firmware setup.
 - **Cover art**: any real lookup (the services' APIs, your keys, their rate limits and terms) and the exact requests sent to
-  IGDB, TheGamesDB, SteamGridDB and MobyGames; some IGDB platform numbers (N64, Wii, PS1, PS2, Xbox, Vita) are from memory; the
-  scraper's window with real data. It only ever ran against a stand-in for its network library. Downloads have no size limit.
+  IGDB, TheGamesDB, SteamGridDB and MobyGames; the IGDB platform numbers (N64, Wii, PS1, PS2, Xbox, Vita) match a published list
+  (https://gist.github.com/ahmed-abdelazim/b533b443388baaafab3fc377e71e0109) but were not tried against IGDB; the
+  scraper's window with real data. It only ever ran against a stand-in for its network library.
 - **Boot splash**: Plymouth itself. The theme script was rewritten in Plymouth's language and has never been run by Plymouth;
   how the committed logo and tagline pictures look on a real boot; the real `mkinitcpio` and `plymouth-set-default-theme -R`; an
   encrypted disk with the splash; every bootloader. The tests only change a copy of the config file.
@@ -235,7 +248,9 @@ Everything below needs a real Arch machine and hardware, and none of it has run:
 - Waydroid and the whole Android layer; Steam/Proton launching.
 - **Discord Rich Presence against the real Discord**, and **RetroAchievements against the real server** (only fakes were used);
   PS1 and N64 achievement memory maps use `rcheevos`' default regions, which the cores' memory exposure wasn't checked against.
-- Controller hardware: the pad-mouse through `/dev/uinput`, the 8BitDo 2C in either mode, PlayStation pads.
+- Controller hardware: the pad-mouse through `/dev/uinput`, the 8BitDo 2C in either mode, PlayStation pads. The on-screen keyboard
+  and XMB navigation were tested with key presses made by the tests, never with a real pad through the pad daemon. Several players
+  were tested with stand-in controllers only.
 - The task manager and file manager on a real Plasma session (they were rendered offscreen); icons there are letter tiles.
 - **Your Lenovo Slim 7 14IMH9**: Wi-Fi, Bluetooth, audio and graphics rely on `linux-firmware`, `sof-firmware`, Mesa and
   Intel media drivers being current. Nothing here was run on that machine. Known gaps: no NVIDIA proprietary driver,
@@ -243,5 +258,4 @@ Everything below needs a real Arch machine and hardware, and none of it has run:
 
 ## Not in v1
 
-Immutable/atomic updates, a custom disk installer (archinstall is used), shipping ROMs/BIOS, Xbox 360,
-native gamepad navigation inside the XMB beyond the controller mouse, an on-screen keyboard in Search.
+Immutable/atomic updates, a custom disk installer (archinstall is used), shipping ROMs/BIOS and Xbox 360 (no usable emulator).
