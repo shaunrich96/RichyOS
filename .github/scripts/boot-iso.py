@@ -88,7 +88,7 @@ class Machine:
         return None
 
     def ask(self, command, seconds=60):
-        self.serial.sendall(f"{command}; echo \"<<$?\">>\n".encode())
+        self.serial.sendall(f"{command}; echo \"<<$?>>\"\n".encode())
         m = self.wait_for(rb"(?s)\n(.*?)<<(\d+)>>", seconds)
         return (int(m[2]), m[1].decode(errors="replace").replace("\r", "").strip()) if m else (-1, "(no answer)")
 
@@ -100,7 +100,7 @@ class Machine:
 def disc():
     vm = Machine("disc", ["-bios", "/usr/share/ovmf/OVMF.fd"])
     try:
-        for wait, label in ((12, "1-menu"), (60, "2-starting"), (60, "3-desktop"), (120, "4-settled")):
+        for wait, label in ((18, "1-menu"), (60, "2-starting"), (60, "3-desktop"), (120, "4-settled")):
             time.sleep(wait)
             vm.picture(label)
     finally:
@@ -128,7 +128,10 @@ def console():
         vm.picture("1-desktop")
         vm.serial.sendall(b"richy\n")
         vm.wait_for(rb"[$#] ", 20)
-        vm.ask("stty -echo cols 200; bind 'set enable-bracketed-paste off'; export PAGER=cat SYSTEMD_COLORS=0 TERM=dumb")
+        code, _ = vm.ask("stty -echo cols 200; bind 'set enable-bracketed-paste off'; export PAGER=cat SYSTEMD_COLORS=0 TERM=dumb")
+        if code != 0:
+            print(vm.log.decode(errors="replace")[-4000:])
+            sys.exit("could not log in on the serial console; the end of its log is above")
         broken = []
         with open(out / "report.txt", "w") as report:
             for what, command in ESSENTIAL.items():
@@ -143,6 +146,8 @@ def console():
                 report.write(f"\n$ {command}   [{code}]\n{text}\n")
         env = "XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
         for label, command in (("2-xmb", "richy-xmb --toggle"), ("3-search", "richy-search --toggle")):
+            vm.command("send-key", keys=[{"type": "qcode", "data": "shift"}])      # wakes a screen that went dark
+            time.sleep(2)
             print(command, vm.ask(f"{env} timeout 10 {command}"), flush=True)
             time.sleep(6)
             vm.picture(label)
