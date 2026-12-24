@@ -17,10 +17,9 @@ ours() {  # ours <value> <pattern> : on the very first login everything is ours 
 set_font() {  # set_font <group> <key> <font>
   if ours "$(setting "$1" "$2")" '^(Exo 2|Orbitron),'; then kwriteconfig6 --file kdeglobals --group "$1" --key "$2" "$3"; fi
 }
+signal() { dbus-send --session --type=signal "$@" 2>/dev/null || true; }
 apply_look() {
   if ours "$(setting Icons Theme)" '^WhiteSur'; then
-    # Plasma's own helper also tells the programs that are already open; without it they change at the next login.
-    if [ -x /usr/lib/plasma-changeicons ]; then /usr/lib/plasma-changeicons Richy >/dev/null 2>&1 || true; fi
     kwriteconfig6 --file kdeglobals --group Icons --key Theme Richy
   fi
   set_font General font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
@@ -28,7 +27,13 @@ apply_look() {
   set_font General toolBarFont "Inter,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
   set_font General smallestReadableFont "Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
   set_font WM activeFont "Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1"
-  dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:1 int32:0 2>/dev/null || true  # 1 = fonts
+  # Tell the programs that are already open, the way KDE's own settings pages do (4 = icons, one signal per icon group).
+  local group
+  for group in 0 1 2 3 4 5; do
+    signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 "int32:$group"
+    signal /KIconLoader org.kde.KIconLoader.iconChanged "int32:$group"
+  done
+  signal /KDEPlatformTheme org.kde.KDEPlatformTheme.refreshFonts
   touch "$look"
 }
 

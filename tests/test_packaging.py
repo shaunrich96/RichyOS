@@ -116,7 +116,7 @@ def test_richy_desktop_package_contents(tmp_path):
                 "usr/lib/sysctl.d/99-richy-gaming.conf", "usr/share/icons/hicolor/scalable/apps/richy-logo.svg",
                 "etc/xdg/mimeapps.list", "usr/share/color-schemes/RichyNeon.colors",
                 "usr/lib/environment.d/90-richy-cursor.conf", "etc/skel/.icons/default/index.theme",
-                "etc/skel/.config/kcminputrc"):
+                "etc/skel/.config/kcminputrc", "etc/skel/.config/kdeglobals"):
         assert (pkg / rel).exists(), rel
     deps = meta["DEPENDS"].split()
     for d in ("richy-shell", "plasma-desktop", "whitesur-kde-theme", "whitesur-icon-theme", "sddm",
