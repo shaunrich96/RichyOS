@@ -6,6 +6,7 @@ Every program gets its own Wine prefix.  Installers are watched: whatever they p
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -45,8 +46,23 @@ def find_proton(search_dirs=None):
 
 
 def prefix_for(name: str, base=None) -> Path:
-    slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-.") or "default"
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-.")
+    if not slug:                                          # a name with no Latin letters or digits (ゲーム, Игра, …)
+        slug = "app-" + hashlib.sha1(name.encode("utf-8", "replace")).hexdigest()[:8]    # its own stable prefix, not a shared one
     return Path(base or data_dir() / "prefixes") / slug
+
+
+_GENERIC_STEMS = {"setup", "install", "installer", "launcher", "game", "start", "run", "play", "autorun"}
+
+
+def default_prefix_name(exe) -> str:
+    """The prefix name for a program run without --prefix: its file name, but a generic one (setup.exe) is told apart by the
+    folder it sits in, so two different installers never share a Wine prefix."""
+    exe = Path(exe)
+    if exe.stem.lower() in _GENERIC_STEMS:
+        return f"{exe.parent.name or 'root'}-{exe.stem}" if exe.parent.name else exe.stem + "-" + hashlib.sha1(
+            str(exe.parent).encode("utf-8", "replace")).hexdigest()[:8]
+    return exe.stem
 
 
 def is_installer(exe: Path) -> bool:
@@ -122,11 +138,11 @@ def main(argv=None) -> int:
     if not exe:
         ap.print_usage(sys.stderr)
         return 2
-    exe = Path(exe)
+    exe = Path(os.path.abspath(Path(exe).expanduser()))    # the program is started from its own folder, so a relative path would break
     if not exe.is_file():
         report_error(f"Windows program not found: {exe}")
         return 1
-    prefix = prefix_for(args.prefix or exe.stem)
+    prefix = prefix_for(args.prefix or default_prefix_name(exe))
     cmd, env = build_command(exe, prefix, find_proton())
     if args.winecfg:
         cmd = ["umu-run", "winecfg"]

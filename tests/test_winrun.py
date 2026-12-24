@@ -83,3 +83,51 @@ def test_main_no_args_prints_usage_and_missing_file(tmp_path, capsys, monkeypatc
     assert winrun.main([]) == 2
     assert winrun.main([str(tmp_path / "nope.exe")]) == 1
     assert "not found" in capsys.readouterr().err.lower()
+
+
+def _prefix_of(capsys, exe):
+    assert winrun.main(["--dry-run", str(exe)]) == 0
+    return Path(json.loads(capsys.readouterr().out)["env"]["WINEPREFIX"]).name
+
+
+def _exe(root: Path, *parts):
+    p = root.joinpath(*parts)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"MZ")
+    return p
+
+
+def test_two_installers_called_setup_get_their_own_prefixes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RICHY_DATA_DIR", str(tmp_path / "data"))
+    a = _prefix_of(capsys, _exe(tmp_path, "dl", "Hades", "setup.exe"))
+    b = _prefix_of(capsys, _exe(tmp_path, "dl", "Celeste", "setup.exe"))
+    assert a != b and "Hades" in a and "Celeste" in b
+
+
+def test_programs_with_names_in_other_scripts_get_their_own_prefixes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RICHY_DATA_DIR", str(tmp_path / "data"))
+    names = {_prefix_of(capsys, _exe(tmp_path, "dl", f"{n}.exe")) for n in ("ゲーム", "Игра", "游戏")}
+    assert len(names) == 3 and "default" not in names
+    again = _prefix_of(capsys, tmp_path / "dl" / "Игра.exe")
+    assert again in names                                                # the same program always maps to the same prefix
+
+
+def test_an_ordinary_program_keeps_its_plain_prefix_name(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RICHY_DATA_DIR", str(tmp_path / "data"))
+    assert _prefix_of(capsys, _exe(tmp_path, "dl", "Cool Game.exe")) == "Cool-Game"
+
+
+def test_a_relative_exe_path_is_made_absolute_before_the_launch_and_before_it_is_saved(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RICHY_DATA_DIR", str(tmp_path / "data"))
+    exe = _exe(tmp_path, "games", "foo.exe")
+    monkeypatch.chdir(tmp_path)
+    assert winrun.main(["--dry-run", "games/foo.exe"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["argv"][-1] == str(exe) and out["cwd"] == str(exe.parent)
+    calls = []
+    monkeypatch.setattr(winrun.shutil, "which", lambda name: "/usr/bin/umu-run")
+    monkeypatch.setattr(winrun.subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw)) or type("R", (), {"returncode": 0})())
+    assert winrun.main(["./games/foo.exe"]) == 0
+    assert calls[0][0][-1] == str(exe)
+    saved = json.loads((tmp_path / "data" / "windows.json").read_text())
+    assert saved[0]["exe"] == str(exe)
