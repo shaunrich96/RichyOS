@@ -164,6 +164,26 @@ def test_a_first_login_sets_everything_whatever_the_theme_brought(tmp_path):
     assert after["org.kde.kdecoration2", "ButtonsOnLeft"] == "XIA"
 
 
+def test_whitesur_never_brings_its_own_icons_into_the_session(tmp_path, monkeypatch):
+    run = run_first_login(tmp_path, {}, first=True)
+    name = "com.github.vinceliuice.WhiteSur-dark"
+    package = tmp_path / "data/plasma/look-and-feel" / name / "contents"
+    package.mkdir(parents=True)
+    (package / "defaults").write_text("[kdeglobals][General]\nColorScheme=WhiteSurDark\n\n[kdeglobals][Icons]\nTheme=WhiteSur-dark\n\n"
+                                      "[plasmarc][Theme]\nname=WhiteSur-dark\n")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    tool = tmp_path / "bin/plasma-apply-lookandfeel"
+    tool.write_text(f'''#!/bin/bash
+[ "$1" = --list ] && echo {name} && exit
+[ "$1" = -a ] && cat "$XDG_DATA_HOME/plasma/look-and-feel/$2/contents/defaults" > "$STORE.laf"
+''')
+    run()
+    applied = (tmp_path / "store.laf").read_text()
+    assert "Theme=Richy" in applied and "Theme=WhiteSur" not in applied
+    assert "ColorScheme=WhiteSurDark" in applied and "name=WhiteSur-dark" in applied
+    assert "Theme=WhiteSur-dark" in (package / "defaults").read_text()       # the installed one is untouched
+
+
 def test_a_new_users_first_session_already_starts_with_our_icons_and_font():
     cp = configparser.ConfigParser(interpolation=None)
     cp.optionxform = str
