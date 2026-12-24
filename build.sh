@@ -60,7 +60,7 @@ cmd_own() {
 
 cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or only the ones named, in the list's order
   need_makepkg aur
-  local want=" $* " name how extra
+  local want=" $* " name how
   for name in "$@"; do
     grep -qE "^$name([[:space:]]|\$)" "$here/iso/aur-packages.txt" || die "$name is not in iso/aur-packages.txt"
   done
@@ -69,8 +69,6 @@ cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or onl
     case "$name" in ''|'#'*) continue ;; esac
     if [ $# -gt 0 ] && [[ "$want" != *" $name "* ]]; then continue; fi
     [ -d "$build/aur/$name" ] || git clone "https://aur.archlinux.org/$name.git" "$build/aur/$name"
-    case "$how" in needs=*) IFS=, read -ra extra <<< "${how#needs=}"
-      sudo pacman -S --noconfirm --needed "${extra[@]}" ;; esac
     import_keys "$build/aur/$name"
     ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
     if [ "$how" = install ]; then install_built "$build/aur/$name"; fi

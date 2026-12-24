@@ -1,9 +1,8 @@
 # AUR packages built by `build.sh repo` (order matters: dependencies first). Needs a non-root user with sudo.
 # "install" after a name also installs it on the build machine, because a later package in this list needs it to build.
-# "needs=a,b" installs official packages first that the AUR recipe uses to build but forgets to list.
 whitesur-icon-theme
 whitesur-kde-theme
-whitesur-gtk-theme needs=glib2-devel
+whitesur-gtk-theme
 apple_cursor
 ttf-orbitron
 ttf-exo-2

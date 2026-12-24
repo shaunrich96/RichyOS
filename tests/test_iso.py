@@ -265,16 +265,15 @@ def test_the_package_steps_can_run_apart(arch_tools):
     assert r.returncode != 0 and "secon is not in" in r.stderr and not log
 
 
-def test_an_aur_recipe_gets_the_build_tools_and_signing_keys_it_needs(arch_tools):
-    (arch_tools.build.parent / "src/iso/aur-packages.txt").write_text("signed needs=tool-a,tool-b\n")
+def test_an_aur_recipe_gets_the_signing_keys_it_names(arch_tools):
+    (arch_tools.build.parent / "src/iso/aur-packages.txt").write_text("signed\n")
     recipe = arch_tools.build / "aur/signed"
     recipe.mkdir(parents=True)
     key = "A" * 40
     (recipe / ".SRCINFO").write_text(f"pkgbase = signed\n\tvalidpgpkeys = {key}\n")
     r, log = arch_tools("aur")
     assert r.returncode == 0, r.stderr
-    assert log == ["sudo", "pacman -S --noconfirm --needed tool-a tool-b",
-                   f"gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys {key}", "makepkg signed"]
+    assert log == [f"gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys {key}", "makepkg signed"]
 
 
 def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):

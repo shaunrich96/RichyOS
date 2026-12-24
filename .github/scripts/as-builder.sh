@@ -6,4 +6,5 @@ id builder >/dev/null 2>&1 || useradd -m builder
 echo 'builder ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
 echo "MAKEFLAGS=\"-j$(nproc)\"" > /etc/makepkg.conf.d/jobs.conf
 chown -R builder: .
-sudo -u builder -H "$@"
+# Some theme installers animate their progress and stop with an error when there is no terminal type at all.
+sudo -u builder -H TERM=xterm-256color "$@"
