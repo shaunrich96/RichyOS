@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""boot-iso.py ISO OUTDIR disc|console|games [GAMES.iso]: start the image in a virtual machine and check it.
+"""boot-iso.py ISO OUTDIR disc|console|games|install [GAMES.iso]: start the image in a virtual machine and check it.
 
 "disc": boots like a PC would (UEFI, boot menu, no help) and takes pictures of the screen.
 "console": boots the same image with a serial console added, logs in there and asks what is running.
 "games": starts one game per system from GAMES.iso (see make-test-games.sh) the way the dock does, and quits it again.
+"install": installs to an empty virtual disk the way the README says, starts that disk without the image, and signs in.
 Pictures, the console log and the report end up in OUTDIR; the exit code is 1 if something essential isn't running."""
 import base64
 import json
@@ -12,19 +13,22 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 iso, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 out.mkdir(parents=True, exist_ok=True)
 KERNEL, INITRD = "arch/boot/x86_64/vmlinuz-linux", "arch/boot/x86_64/initramfs-linux.img"
 DESKTOP_WAIT = 180      # seconds between the login prompt and a settled desktop, first-login changes included
+OVMF = "/usr/share/ovmf/OVMF.fd"
+USER, PASSWORD = "player", "richytest"       # the account made on the virtual disk
 ESSENTIAL = {"login screen service": "systemctl is-active sddm",
              "window manager": "pgrep -u richy -x kwin_wayland",
              "desktop": "pgrep -u richy -x plasmashell",
              "dock": "pgrep -u richy -f richy-xmb",
              "search": "pgrep -u richy -f richy-search",
-             "network": "systemctl is-active NetworkManager",
-             "installer": "command -v archinstall richy-finish-install"}
+             "network": "systemctl is-active NetworkManager"}
+INSTALLER = "command -v archinstall richy-finish-install"
 REPORT = ["systemctl --failed --no-legend --plain", "systemctl --user --failed --no-legend --plain",
           "systemctl --user is-active richy-padmouse richy-presence", "coredumpctl list --no-pager --no-legend",
           "id", "sudo -n true && echo sudo works", "ls -la ~ ~/.config", "ls ~/.local/state/richy", "free -m", "df -h / /run/archiso/cowspace",
@@ -34,7 +38,7 @@ REPORT = ["systemctl --failed --no-legend --plain", "systemctl --user --failed -
 
 
 class Machine:
-    def __init__(self, name, extra):
+    def __init__(self, name, extra, cdrom=True):
         self.asked = 0
         self.name, self.qmp_path, self.serial_path = name, out / f"{name}.qmp", out / f"{name}.serial"
         self.proc = subprocess.Popen(
@@ -42,7 +46,7 @@ class Machine:
              "-device", "virtio-vga,xres=1280,yres=800", "-display", "none", "-device", "virtio-net-pci,netdev=n",
              "-netdev", "user,id=n", "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
              "-device", "qemu-xhci", "-device", "usb-tablet",
-             "-drive", f"file={iso},media=cdrom,readonly=on",
+             *(["-drive", f"file={iso},media=cdrom,readonly=on"] if cdrom else []),
              "-qmp", f"unix:{self.qmp_path},server=on,wait=off",
              "-serial", f"unix:{self.serial_path},server=on,wait=off", *extra])
         self.qmp, self.serial = self.connect(self.qmp_path), self.connect(self.serial_path)
@@ -105,7 +109,7 @@ class Machine:
 
 
 def disc():
-    vm = Machine("disc", ["-bios", "/usr/share/ovmf/OVMF.fd"])
+    vm = Machine("disc", ["-bios", OVMF])
     try:
         for wait, label in ((25, "1-menu"), (60, "2-starting"), (60, "3-desktop"), (120, "4-settled")):
             time.sleep(wait)
@@ -132,7 +136,15 @@ def boot_with_console(name, extra=()):
         print(vm.log.decode(errors="replace")[-6000:])
         sys.exit("no login prompt after four minutes; the end of the console log is above")
     time.sleep(DESKTOP_WAIT)
-    vm.serial.sendall(b"richy\n")
+    log_in(vm, "richy")
+    return vm
+
+
+def log_in(vm, user, password=None):
+    vm.serial.sendall(f"{user}\n".encode())
+    if password:
+        vm.wait_for(rb"assword: ", 20)
+        vm.serial.sendall(f"{password}\n".encode())
     vm.wait_for(rb"[$#] ", 20)
     vm.serial.sendall(b"exec env TERM=dumb bash --norc --noprofile\n")      # no colours, no terminal escape codes
     time.sleep(2)
@@ -140,31 +152,109 @@ def boot_with_console(name, extra=()):
     if code != 0:
         print(vm.log.decode(errors="replace")[-4000:])
         sys.exit("could not log in on the serial console; the end of its log is above")
-    return vm
+
+
+def check(vm, user):
+    """Asks for everything that must be running, prints and saves the report, and returns what is missing."""
+    broken = []
+    with open(out / "report.txt", "w") as report:
+        for what, command in ESSENTIAL.items():
+            code, text = vm.ask(command.replace("-u richy ", f"-u {user} "))
+            line = f"{'ok     ' if code == 0 else 'MISSING'} {what}: {text!r}"
+            print(line, flush=True)
+            report.write(line + "\n")
+            broken += [what] if code else []
+        for command in REPORT:
+            code, text = vm.ask(command)
+            print(f"\n$ {command}\n{text}", flush=True)
+            report.write(f"\n$ {command}   [{code}]\n{text}\n")
+    return broken
 
 
 def console():
     vm = boot_with_console("console")
     try:
         vm.picture("1-desktop")
-        broken = []
-        with open(out / "report.txt", "w") as report:
-            for what, command in ESSENTIAL.items():
-                code, text = vm.ask(command)
-                line = f"{'ok     ' if code == 0 else 'MISSING'} {what}: {text!r}"
-                print(line, flush=True)
-                report.write(line + "\n")
-                broken += [what] if code else []
-            for command in REPORT:
-                code, text = vm.ask(command)
-                print(f"\n$ {command}\n{text}", flush=True)
-                report.write(f"\n$ {command}   [{code}]\n{text}\n")
+        broken = check(vm, "richy") + ([] if vm.ask(INSTALLER)[0] == 0 else ["installer"])
         for label, command in (("2-xmb", "richy-xmb --toggle"), ("3-search", "richy-search --toggle")):
             print(command, vm.ask(f"systemd-run --user --collect {command}"), flush=True)
             time.sleep(6)
             vm.picture(label)
             vm.key("esc")
             time.sleep(3)
+        return broken
+    finally:
+        vm.stop()
+
+
+MIB = {"unit": "MiB", "sector_size": {"unit": "B", "value": 512}}
+
+
+def answers(folder):
+    """What a person would choose in archinstall: whole disk, minimal profile, NetworkManager, one user."""
+    def partition(mountpoint, fs, start, size, flags):
+        return {"btrfs": [], "dev_path": None, "flags": flags, "fs_type": fs, "mount_options": [], "mountpoint": mountpoint,
+                "obj_id": str(uuid.uuid4()), "start": {**MIB, "value": start}, "size": {**MIB, "value": size},
+                "status": "create", "type": "primary"}
+    hashed = subprocess.run(["openssl", "passwd", "-6", PASSWORD], capture_output=True, text=True, check=True).stdout.strip()
+    config = {"archinstall-language": "English", "bootloader": "Systemd-boot",
+              "bootloader_config": {"bootloader": "Systemd-boot", "uki": False, "removable": False},
+              "disk_config": {"config_type": "default_layout", "device_modifications": [{"device": "/dev/vda", "wipe": True, "partitions": [
+                  partition("/boot", "fat32", 1, 1024, ["boot"]), partition("/", "ext4", 1025, 60000, [])]}]},
+              "hostname": "richytest", "kernels": ["linux"], "network_config": {"type": "nm"}, "ntp": True, "packages": [],
+              "locale_config": {"kb_layout": "us", "sys_enc": "UTF-8", "sys_lang": "en_US"},
+              "profile_config": {"profile": {"main": "Minimal", "details": [], "custom_settings": {}}, "gfx_driver": None, "greeter": None},
+              "swap": {"enabled": True, "algorithm": "zstd"}, "timezone": "Asia/Kolkata"}
+    creds = {"root_enc_password": hashed, "users": [{"username": USER, "enc_password": hashed, "sudo": True, "groups": []}]}
+    folder.mkdir(exist_ok=True)
+    (folder / "config.json").write_text(json.dumps(config))
+    (folder / "creds.json").write_text(json.dumps(creds))
+
+
+def install():
+    answers(out / "answers")
+    disk, disc_image = out / "disk.qcow2", out / "answers.iso"
+    subprocess.run(["genisoimage", "-quiet", "-J", "-r", "-V", "ANSWERS", "-o", str(disc_image), str(out / "answers")], check=True)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(disk), "64G"], check=True)
+    drive = ["-bios", OVMF, "-drive", f"file={disk},if=virtio,cache=unsafe"]
+    vm = boot_with_console("install", [*drive, "-drive", f"file={disc_image},media=cdrom,readonly=on"])
+    try:
+        print(vm.ask("test -d /sys/firmware/efi && sudo mkdir -p /tmp/answers && sudo mount -L ANSWERS /tmp/answers && lsblk"), flush=True)
+        for what, command, seconds in (
+                ("archinstall", "sudo archinstall --config /tmp/answers/config.json --creds /tmp/answers/creds.json --silent", 1500),
+                ("richy-finish-install", "sudo richy-finish-install /mnt", 1800)):
+            started = time.time()
+            code, _ = vm.ask(f"{command} > /tmp/{what}.log 2>&1", seconds)
+            print(f"{what}: exit {code} after {time.time() - started:.0f} s\n", vm.ask(f"tail -n {25 if code == 0 else 120} /tmp/{what}.log")[1], flush=True)
+            if code != 0:
+                vm.picture(what)
+                print(vm.ask("sudo tail -n 60 /var/log/archinstall/install.log; lsblk; df -h; free -m")[1], flush=True)
+                return [what]
+        # only for this test: a console to ask the installed system questions on
+        print(vm.ask("sudo arch-chroot /mnt systemctl enable serial-getty@ttyS0; df -h /mnt | tail -1; cat /mnt/etc/fstab; "
+                     "sudo grep -r '' /mnt/boot/loader; sudo umount -R /mnt; sync", 120)[1], flush=True)
+    finally:
+        vm.stop()
+
+    vm = Machine("installed", drive, cdrom=False)
+    try:
+        if not vm.wait_for(rb"login: ", 240):
+            vm.picture("no-login")
+            return ["starting the installed system"]
+        time.sleep(30)
+        vm.picture("1-sign-in")
+        for letter in PASSWORD:
+            vm.key(letter)
+        vm.key("ret")
+        time.sleep(DESKTOP_WAIT)
+        vm.picture("2-desktop")
+        log_in(vm, USER, PASSWORD)
+        broken = check(vm, USER)
+        print(vm.ask(f"echo {PASSWORD} | sudo -S pacman -Sy 2>&1 | tail; grep -A4 '^.richy' /etc/pacman.conf; systemctl list-timers --no-pager | cat; "
+                     "systemctl is-enabled NetworkManager bluetooth sddm; localectl; timedatectl | head -4; id", 120)[1], flush=True)
+        vm.ask("systemd-run --user --collect richy-xmb --toggle")
+        time.sleep(6)
+        vm.picture("3-menu")
         return broken
     finally:
         vm.stop()
@@ -245,6 +335,8 @@ if mode == "disc":
     missing = []
 elif mode == "games":
     missing = games(sys.argv[4])
+elif mode == "install":
+    missing = install()
 else:
     missing = console()
 if missing:
