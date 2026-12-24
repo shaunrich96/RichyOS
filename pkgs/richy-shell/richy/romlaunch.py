@@ -138,7 +138,8 @@ def build_command(rom, core_dir=None, bios_dir=None) -> list:
             raise LaunchError(f"{system.name} games need a BIOS. Copy your own BIOS file into {bios_dir / 'ps2'}.")
         return ["pcsx2-qt", "-batch", "-fullscreen", "--", str(rom)]
     if sid in ("gamecube", "wii"):             # Dolphin needs no BIOS (it emulates the console firmware)
-        return ["dolphin-emu", "--batch", f"--exec={rom}", "--config=Dolphin.Display.Fullscreen=True"]
+        return ["dolphin-emu", "--batch", f"--exec={rom}", "--config=Dolphin.Display.Fullscreen=True",
+                "--config=Dolphin.Interface.ConfirmStop=False"]         # Esc goes straight back to the desktop
     if sid == "xbox":
         xbox_dir = bios_dir / "xbox"
         missing = [label for key, label in _XBOX_PIECES if key not in find_xbox_firmware(xbox_dir)]

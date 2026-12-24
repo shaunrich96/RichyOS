@@ -271,7 +271,8 @@ GAMES = [("nes", f'richy-rom "{ROMS}/nes/240p Test.nes"', 12), ("snes", f'richy-
          ("n64-cpu", f'richy-rom "{ROMS}/n64/Hello CPU.z64"', 25), ("psp", f'richy-rom "{ROMS}/psp/Tilefinch/EBOOT.PBP"', 25),
          ("nds", f'richy-rom "{ROMS}/nds/GodMode9i.nds"', 25),
          # the same options richy-rom gives Dolphin, on a program that isn't a disc image
-         ("dolphin", 'dolphin-emu --batch "--exec=/tmp/games/homebrew.dol" --config=Dolphin.Display.Fullscreen=True', 30),
+         ("dolphin", 'dolphin-emu --batch "--exec=/tmp/games/homebrew.dol" --config=Dolphin.Display.Fullscreen=True '
+                     '--config=Dolphin.Interface.ConfirmStop=False', 30),
          ("windows", 'richy-run "/tmp/games/windows/Hello.exe"', 240)]
 EXPLAINED = [("ps1", f'richy-rom "{ROMS}/ps1/No BIOS.cue"'), ("ps2", f'richy-rom "{ROMS}/ps2/No BIOS.iso"'),
              ("xbox", f'richy-rom "{ROMS}/xbox/No BIOS.xiso"')]

@@ -95,7 +95,7 @@ jobs:
             [ -n "$rev" ] || { echo "::error::$p is not in the AUR"; exit 1; }
             revisions+="-$p-$rev"
           done
-          echo "key=aur$revisions-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "key=aur2$revisions-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
           echo "name=pkg-$(echo ${{ matrix.packages }} | tr ' ' '-')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: cache

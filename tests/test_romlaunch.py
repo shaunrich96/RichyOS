@@ -141,7 +141,7 @@ def test_gamecube_and_wii_use_dolphin_batch_mode_fullscreen_without_any_bios(tmp
     for name in ("g.gcm", "w.wbfs"):
         cmd = build_command(rom(tmp_path, name), cores, bios)
         assert cmd == ["dolphin-emu", "--batch", f"--exec={tmp_path / name}",
-                       "--config=Dolphin.Display.Fullscreen=True"]
+                       "--config=Dolphin.Display.Fullscreen=True", "--config=Dolphin.Interface.ConfirmStop=False"]
 
 
 def make_xbox_bios(bios, mcpx="mcpx_1.0.bin", flash="Complex_4627.bin", hdd="xbox_hdd.qcow2"):
