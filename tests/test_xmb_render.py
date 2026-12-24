@@ -167,3 +167,23 @@ def test_a_background_reload_keeps_the_open_category_open(tmp_path, monkeypatch)
         assert c.host.categories[0]["id"] == "recent" and _open_category_id(c) == "retro"
     finally:
         c.close()
+
+
+def test_starting_the_xmb_again_toggles_the_running_one_instead_of_taking_over_its_socket(monkeypatch):
+    """"RichyOS XMB" in the Apps tab starts a plain `richy-xmb`; it used to open a second dock and steal the first one's socket."""
+    from PySide6.QtNetwork import QLocalServer
+    name = f"richy-xmb-test-{os.getpid()}"
+    monkeypatch.setattr(xmb, "SERVER_NAME", name)
+    QLocalServer.removeServer(name)
+    server = QLocalServer()
+    assert server.listen(name)
+    got = []
+    server.newConnection.connect(lambda: got.append(server.nextPendingConnection()))
+    monkeypatch.setattr(xmb, "create_app", lambda **kw: pytest.fail("a second dock was started"))
+    try:
+        for argv in ([], ["--fullscreen"], ["--toggle"]):
+            assert xmb.main(argv) == 0, argv          # the connection completes in the kernel; our server reads it later
+        xmb._settle(200)
+        assert len(got) == 3
+    finally:
+        server.close()

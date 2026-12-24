@@ -183,7 +183,7 @@ def main(argv=None) -> int:
     ap.add_argument("--fullscreen", action="store_true", help="start in full-screen XMB mode")
     ap.add_argument("--toggle", action="store_true", help="toggle dock/full mode of the running instance")
     args = ap.parse_args(argv)
-    if args.toggle and _send_toggle():
+    if not args.demo and _send_toggle():          # one dock per session: starting it again toggles the running one
         return 0
     ctx = create_app(demo=args.demo, mode="full" if (args.fullscreen or args.toggle) else "dock")
     QLocalServer.removeServer(SERVER_NAME)
