@@ -153,3 +153,33 @@ def test_live_host_lists_this_process_and_ends_a_real_child():
             child.kill()
         child.wait()
         live.close()
+
+
+def test_the_selection_stays_on_the_same_process_when_the_rows_re_sort(tmp_path):
+    """Every refresh can re-order the rows; the highlighted row used to stay at its position, so it could jump to another
+    program just before you pressed End Task."""
+    c = taskman.create_app(demo=True, size=(1180, 720))
+    try:
+        c.root.show()
+        _settle(300)
+        key(c, Qt.Key.Key_Right)
+        key(c, Qt.Key.Key_Right)                                     # the Processes tab
+        pids = [r["pid"] for r in c.host.procs]
+        target = 900
+        for _ in range(pids.index(target)):
+            key(c, Qt.Key.Key_Down)
+        assert c.host.procs[c.root.property("sel")]["pid"] == target
+        stats, procs, entries = c.host._demo
+        busy = taskman.model.Proc(4242, 1, "busy", ["busy"], "me", 999.0, 1024 ** 2, 0.1, 1, 1.0, "running")
+        c.host._demo = (stats, [busy] + procs, entries)              # a new CPU hog sorts to the top
+        c.host.refresh()
+        _settle(200)
+        rows = c.host.procs
+        assert rows[0]["pid"] == 4242 and rows[c.root.property("sel")]["pid"] == target
+        c.host._demo = (stats, [p for p in procs if p.pid != target], entries)     # the process ends: no crash, a row stays selected
+        c.host.refresh()
+        _settle(200)
+        rows = c.host.procs
+        assert 0 <= c.root.property("sel") < len(rows)
+    finally:
+        c.close()

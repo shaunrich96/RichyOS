@@ -37,7 +37,7 @@ Window {
     }
     function maxOf(a) { var m = 1; for (var i = 0; i < a.length; i++) m = Math.max(m, a[i]); return m }
 
-    function setTab(t) { tab = Math.max(0, Math.min(2, t)); sel = 0; cancelConfirm() }
+    function setTab(t) { selKey = null; tab = Math.max(0, Math.min(2, t)); sel = 0; cancelConfirm() }
     function cancelConfirm() { confirmName = ""; confirmKind = ""; confirmId = ""; confirmForce = false }
     function askEnd(force) {
         if (tab === 0 || rows.length === 0) return
@@ -56,7 +56,17 @@ Window {
         cancelConfirm()
     }
     onVisibleChanged: if (visible) keys.forceActiveFocus()
-    onRowsChanged: sel = Math.min(sel, Math.max(rows.length - 1, 0))
+    // The rows re-sort every refresh, so the selection follows the item (app id or pid), not its position.
+    property var selKey: null
+    function keyOf(r) { return tab === 1 ? r.id : r.pid }
+    onSelChanged: selKey = rows.length ? keyOf(rows[Math.min(sel, rows.length - 1)]) : null
+    onRowsChanged: {
+        var k = -1
+        if (selKey !== null) for (var i = 0; i < rows.length; i++) if (keyOf(rows[i]) === selKey) { k = i; break }
+        if (k < 0) k = Math.min(sel, Math.max(rows.length - 1, 0))
+        if (k !== sel) sel = k
+        selKey = rows.length ? keyOf(rows[k]) : null
+    }
 
     Item {
         id: keys
