@@ -277,3 +277,12 @@ def test_opening_a_rom_from_the_file_manager_puts_it_in_the_recent_row(ctx, monk
     _settle(100)
     ctx.host.activate(names(ctx).index("notes.txt"))
     assert [i["title"] for i in library.build_categories(env)[0]["items"]] == ["Pixel Quest"]
+
+
+def test_a_mega_drive_md_file_starts_the_game_and_a_text_md_file_opens_as_text(tmp_path):
+    (tmp_path / "a.md").write_text("# notes")
+    (tmp_path / "b.md").write_bytes(bytes(0x100) + b"SEGA MEGA DRIVE ")
+    b = files.Host(tmp_path, tmp_path, dry_run=True)
+    b.activate(0)
+    b.activate(1)
+    assert b.launched == [["xdg-open", str(tmp_path / "a.md")], ["richy-rom", str(tmp_path / "b.md")]]

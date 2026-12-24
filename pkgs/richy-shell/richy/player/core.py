@@ -315,7 +315,7 @@ class Player:
         self._frame_dt = 1.0 / (av.timing.fps or 60.0)
         self._next_frame = time.perf_counter()
         if self.achievements:
-            self.achievements.attach(self.core.lib)
+            self.achievements.attach(self.core.lib, path)     # the unpacked file, not the zip: its hash is what counts
 
     def _open_window(self, av):
         scale = max(1, 720 // max(av.geometry.base_height, 1))

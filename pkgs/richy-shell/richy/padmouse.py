@@ -38,7 +38,7 @@ _ACTIONS = {"start": "search"}
 _GESTURE_BUTTONS = ("guide", "back")
 
 # Processes that mean "a game owns the controller now": pad-mouse steps aside while one runs.
-GAME_COMMS = frozenset({"richy-player", "pcsx2-qt", "PPSSPPSDL", "ppsspp", "Vita3K", "dolphin-emu", "xemu",
+GAME_COMMS = frozenset({"richy-player", "pcsx2-qt", "PPSSPPSDL", "ppsspp", "vita3k", "Vita3K", "dolphin-emu", "xemu",
                         "melonDS", "melonds", "chiaki", "reaper", "umu-run", "wine-preloader", "wine64-preloade"})
 
 

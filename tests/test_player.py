@@ -145,6 +145,27 @@ def test_a_controller_can_save_load_and_quit_with_select_combos(tmp_path, fakeco
     p.close()
 
 
+def test_achievements_are_told_about_the_unpacked_rom_not_the_zip(tmp_path, fakecore):
+    z = tmp_path / "game.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("inner.fake", b"Z")
+
+    class Hook:
+        seen = None
+
+        def attach(self, lib, rom_path=None):
+            with open(rom_path, "rb") as f:
+                Hook.seen = f.read()
+
+        def close(self):
+            pass
+    p = Player(fakecore, str(z), headless=True, capture=True, save_dir=tmp_path / "s", system_dir=tmp_path / "y",
+               achievements=Hook())
+    p.open()
+    p.close()
+    assert Hook.seen == b"Z"
+
+
 def test_a_corrupt_zip_is_a_readable_message_not_a_traceback(tmp_path, fakecore, capsys):
     z = tmp_path / "broken game.zip"
     z.write_bytes(b"this is not a zip file")
@@ -230,7 +251,7 @@ def test_loading_a_save_state_tells_the_achievements_to_reset(tmp_path, fakecore
         def __init__(self):
             self.calls = []
 
-        def attach(self, lib):
+        def attach(self, lib, rom_path=None):
             self.calls.append("attach")
 
         def frame(self):

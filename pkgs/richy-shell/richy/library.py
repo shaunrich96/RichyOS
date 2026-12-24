@@ -16,7 +16,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .systems import SYSTEMS, clean_title, detect_system
+from .systems import SYSTEMS, clean_title, detect_system, vita3k_bin
 
 _SYSTEM_ORDER = list(SYSTEMS)
 _STEAM_SKIP = re.compile(r"^(Proton|Steam Linux Runtime|Steamworks Common Redistributables)", re.I)
@@ -136,7 +136,7 @@ def scan_vita(vita_root) -> list:
         if d.is_dir():
             title = _sfo_title(d / "sce_sys/param.sfo") or d.name
             items.append(_item(f"vita:{d.name}", title, SYSTEMS["vita"].name,
-                               ["Vita3K", "--fullscreen", "-r", d.name]))
+                               [vita3k_bin(), "--fullscreen", "-r", d.name]))
     return sorted(items, key=lambda i: i["title"].lower())
 
 
@@ -252,6 +252,7 @@ def scan_apps(dirs) -> list:
         for f in sorted(d.glob("*.desktop")) if d.exists() else []:
             if f.name in seen:
                 continue
+            seen.add(f.name)                           # even if it is hidden: that is how a user hides a system app
             cp = configparser.ConfigParser(interpolation=None, strict=False)
             try:
                 cp.read(f, encoding="utf-8")
@@ -262,7 +263,6 @@ def scan_apps(dirs) -> list:
                 continue
             if not e.get("Name"):
                 continue
-            seen.add(f.name)
             items.append(_item(f"app:{f.name}", e["Name"], e.get("Comment", ""), ["gio", "launch", str(f)],
                                e.get("Icon", "")))
     return sorted(items, key=lambda i: i["title"].lower())

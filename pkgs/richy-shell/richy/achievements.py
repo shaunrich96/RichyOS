@@ -33,6 +33,8 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import chd
+
 USER_AGENT = "RichyOS/0.1 (rcheevos)"
 DEFAULT_LIB = "/usr/lib/richy/librcheevos.so"
 
@@ -297,6 +299,7 @@ class Session:
         self._read_cb, self._server_cb, self._event_cb = READ_CB(self._on_read), SERVER_CB(self._on_server), EVENT_CB(self._on_event)
         self.client = self.lib.rc_client_create(self._read_cb, self._server_cb)
         self.lib.rc_client_set_event_handler(self.client, self._event_cb)
+        self._chd = chd.install(self.lib, self.client)      # lets rcheevos identify .chd discs; kept alive with the client
         self.lib.rc_client_set_hardcore_enabled(self.client, 1 if hardcore else 0)
 
     # -- callbacks from C --------------------------------------------------------------------------------------------
@@ -557,7 +560,9 @@ class PlayerHook:
     def _read(self, address, n):
         return self.memory.read(address, n) if self.memory else None
 
-    def attach(self, retro_lib) -> None:
+    def attach(self, retro_lib, rom_path=None) -> None:
+        """rom_path: the file the core was really given, when it differs (a zipped ROM is unpacked first)."""
+        self.rom_path = str(rom_path or self.rom_path)
         self.memory = LibretroMemory(self.session.lib, retro_lib, self.console)
         self.session.start(self.username, self.token, self.console, self.rom_path)
 

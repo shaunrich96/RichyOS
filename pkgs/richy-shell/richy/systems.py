@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,6 +61,11 @@ _PS2_MIN_SIZE = 800 * MiB      # CD images (PS1, most PS2 CD titles) are < ~700 
 _GENESIS_MAX_BIN = 8 * MiB
 
 
+def vita3k_bin() -> str:
+    """The AUR package installs `vita3k`; Vita3K's own builds are called `Vita3K`."""
+    return next((n for n in ("vita3k", "Vita3K") if shutil.which(n)), "vita3k")
+
+
 def _read_system_cnf(path: Path):
     """Return SYSTEM.CNF text from an ISO9660 image, or None."""
     try:
@@ -102,6 +108,16 @@ def _sniff_nintendo_disc(path: Path):
     return None
 
 
+def _is_genesis_rom(path: Path) -> bool:
+    return b"SEGA" in _read_at(path, 0x100, 16)       # the console name in the cartridge header
+
+
+def _is_disc_playlist(path: Path) -> bool:
+    lines = [l.strip().lower() for l in _read_at(path, 0, 65536).decode("utf-8", "replace").splitlines()]
+    entries = [l for l in lines if l and not l.startswith("#")]
+    return bool(entries) and all(l.endswith((".cue", ".chd", ".ccd", ".pbp", ".bin", ".iso", ".img")) for l in entries)
+
+
 def _is_xbox_disc(path: Path) -> bool:
     return any(_read_at(path, off, len(_XDVDFS_SIG)) == _XDVDFS_SIG for off in _XDVDFS_OFFSETS)
 
@@ -120,6 +136,10 @@ def detect_system(path):
     ext = path.suffix.lower()
     if ext == ".pbp":                       # PS1 and PSP both use EBOOT.PBP; a folder name decides, PS1 otherwise
         return "psp" if _hint_from_parents(path) == "psp" else "ps1"
+    if ext == ".md" and _hint_from_parents(path) != "genesis" and not _is_genesis_rom(path):
+        return None                         # Markdown text, not a Mega Drive dump
+    if ext == ".m3u" and _hint_from_parents(path) != "ps1" and not _is_disc_playlist(path):
+        return None                         # a music playlist
     if ext in _EXT_TO_SYSTEM:
         return _EXT_TO_SYSTEM[ext]
     if ext in _DOLPHIN_CONTAINERS:
