@@ -1,0 +1,11 @@
+# RichyOS PS2-style Plymouth Theme
+# Place in /usr/share/plymouth/themes/richyos/
+
+[Plymouth Theme]
+Name=RichyOS PS2 Boot
+Description=PS2-style boot animation with neon blue particle waves
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/richyos/images
+ScriptFile=/usr/share/plymouth/themes/richyos/scripts/richyos.script

@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# richy-plymouth-enable: turn the RichyOS boot splash on.
+# Adds the plymouth hook to /etc/mkinitcpio.conf (right after udev or systemd), then makes richyos the Plymouth theme and
+# rebuilds the initramfs. Run it as root:  sudo richy-plymouth-enable
+# It never touches your bootloader; the kernel parameter is yours to add (see the note it prints).
+#   RICHY_MKINITCPIO_CONF   use this file instead of /etc/mkinitcpio.conf
+#   RICHY_PLYMOUTH_DRYRUN=1 only edit the file; skip plymouth-set-default-theme and the initramfs rebuild
+set -euo pipefail
+
+conf="${RICHY_MKINITCPIO_CONF:-/etc/mkinitcpio.conf}"
+
+die() {
+    echo "richy-plymouth-enable: $*" >&2
+    exit 1
+}
+
+[ -f "$conf" ] || die "$conf not found"
+if [ "${RICHY_PLYMOUTH_DRYRUN:-}" != 1 ]; then
+    command -v plymouth-set-default-theme >/dev/null 2>&1 || die "plymouth-set-default-theme not found; install the plymouth package. $conf was not changed."
+fi
+
+# Edits only the first live HOOKS line (an array that may span lines; comments are skipped) and only ever adds one word.
+# Exit status: 0 = added, 2 = already there, 1 = refused (nothing written). Messages go to stdout/stderr by themselves.
+status=0
+python3 -I - "$conf" <<'PY' || status=$?
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+path = os.path.realpath(sys.argv[1])
+
+
+def refuse(why):
+    print(f"richy-plymouth-enable: {why}; {path} was not changed", file=sys.stderr)
+    sys.exit(1)
+
+
+try:
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        raw = f.read()
+except OSError as e:
+    refuse(f"cannot read it ({e.strerror})")
+
+live = re.search(r"^[ \t]*HOOKS=([(\"'])", raw, re.M)
+if not live:
+    refuse("no HOOKS=( ... ) line found")
+closer = ")" if live.group(1) == "(" else live.group(1)
+end = raw.find(closer, live.end())
+if end < 0:
+    refuse("the HOOKS line is never closed")
+body_start = live.end()
+
+# Words of the array with their positions, skipping comments after a #.
+words = []
+pos = body_start
+for line in raw[body_start:end].splitlines(keepends=True):
+    code = line.split("#", 1)[0]
+    for m in re.finditer(r"[^\s]+", code):
+        words.append((m.group(0), pos + m.start(), pos + m.end()))
+    pos += len(line)
+
+names = [w[0] for w in words]
+if "plymouth" in names:
+    print(f"The plymouth hook is already in {path}.")
+    sys.exit(2)
+early = next((w for w in words if w[0] in ("udev", "systemd")), None)
+if early is None:
+    refuse("the HOOKS line has neither a udev nor a systemd hook to put plymouth after")
+
+if any(n in ("encrypt", "sd-encrypt") for n in names):
+    print("Note: this disk is encrypted. The splash has no passphrase prompt; if the screen shows only the logo when the\n"
+          "passphrase is wanted, press Esc to see the text prompt.")
+
+new = raw[:early[2]] + " plymouth" + raw[early[2]:]
+backup = path + ".richy-bak"
+try:
+    shutil.copy2(path, backup)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".richy-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape", newline="") as out:
+            out.write(new)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+except OSError as e:
+    refuse(f"cannot write it ({e.strerror}); are you root?")
+print(f"Added the plymouth hook to {path} (the original is in {backup}).")
+PY
+
+case "$status" in
+    0 | 2) ;;
+    *) exit 1 ;;
+esac
+
+if [ "${RICHY_PLYMOUTH_DRYRUN:-}" = 1 ]; then
+    echo "Dry run: skipped plymouth-set-default-theme and the initramfs rebuild."
+else
+    plymouth-set-default-theme -R richyos || die "plymouth-set-default-theme failed; the hook is in $conf (original in $conf.richy-bak)"
+fi
+
+cat <<'NOTE'
+
+One step is left, and it is yours: add "splash" (usually together with "quiet") to your kernel command line in your
+bootloader, then reboot. This command never edits the bootloader.
+  GRUB:          GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub, then grub-mkconfig -o /boot/grub/grub.cfg
+  systemd-boot:  the options line in your entry under /boot/loader/entries/
+Without "splash" the theme is installed but Plymouth does not show it. To undo: restore the .richy-bak file and rebuild the
+initramfs with mkinitcpio -P.
+NOTE
