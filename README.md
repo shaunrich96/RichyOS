@@ -5,8 +5,8 @@ dock (`richy-xmb`), a Spotlight-style search (`richy-search`), Windows `.exe` su
 Waydroid, and a built-in emulator player (`richy-player`, our own libretro frontend; **no RetroArch**) plus the standalone
 emulators for the consoles a libretro core can't cover well. Everything can be driven by a game controller.
 
-**This repository is the build recipe, not a ready ISO.** It was written and unit-tested on a machine without Arch, root,
-a GPU or a controller, so it was never booted. Read [Untested here](#untested-here) before you trust any part of it.
+**This repository is the build recipe.** GitHub builds the ISO from it on every push (Actions, "Build RichyOS", artifact
+`richyos-iso`), starts it in a virtual machine and opens a game for most systems. It has not run on real hardware yet. Read [Untested here](#untested-here) before you trust any part of it.
 
 ## What you get
 
@@ -241,16 +241,21 @@ packaging (`package()` of each PKGBUILD run against the tree), shellcheck on eve
 against a **made-up releng tree** (not archiso's real profile: its real file set was not available here, so the live user's
 groups are also set through `sysusers.d`).
 
+**In a virtual machine, on every push** (`.github/scripts/boot-iso.py`): the packages and the ISO are built on Arch, the ISO boots to
+the desktop with the dock, Search, network and controller-mouse service running, and free homebrew programs are opened full screen for
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive, N64, PSP and Nintendo DS, plus a GameCube program in Dolphin and a small
+Windows program through Proton. PS1, PS2 and Xbox are only checked for the message that asks for your own BIOS. The full-screen XMB is
+used to open a game with the keyboard. This has software graphics, no controller, and nobody listening to the sound.
+
 ## Untested here
 
-Everything below needs a real Arch machine and hardware, and none of it has run:
+Everything below needs real hardware, your own files or an account, and none of it has run:
 
-- Booting the ISO; `mkarchiso`; the live user's `sudo` and groups at boot (`sysusers.d` plus the group file edit); `makepkg` of any package; the AUR packages building; the image's `pacman.conf` ordering.
-- `customize_airootfs.sh` is gone upstream, so users/services/home are done with files and symlinks.
-- Real libretro cores driven by our player, including OpenGL for N64/PS1-HW.
-- Command lines for PCSX2, PPSSPP, Vita3K (flags from forum reports), Dolphin and xemu; the xemu firmware autoconfiguration.
-- **Nintendo DS**: that `melonDS -f <rom>` really starts the game fullscreen on your version (the flag is documented, the
-  command was never run), and its BIOS/firmware setup.
+- **Installing to a disk** (`archinstall`, then `richy-finish-install`).
+- Commercial games on any system, and PS1, PS2, PS Vita and Xbox games at all; real GameCube and Wii disc images; the xemu firmware
+  autoconfiguration; speed on a real graphics chip.
+- **N64**: homebrew with its own boot code (most of what libdragon makes today) does not run; the emulator core doesn't support it.
+- **Nintendo DS**: controllers have to be mapped once in melonDS's own settings.
 - **Cover art**: any real lookup (the services' APIs, your keys, their rate limits and terms) and the exact requests sent to
   IGDB, TheGamesDB, SteamGridDB and MobyGames; the IGDB platform numbers (N64, Wii, PS1, PS2, Xbox, Vita) match a published list
   (https://gist.github.com/ahmed-abdelazim/b533b443388baaafab3fc377e71e0109) but were not tried against IGDB; the
@@ -262,7 +267,7 @@ Everything below needs a real Arch machine and hardware, and none of it has run:
   `richy-finish-install`; users created later get them from `/etc/skel`), `kdotool`, notification look.
 - RichyOS updates from the real GitHub release, with Arch's current `pacman`, and the notification afterwards.
 - Flatpak installs (the application ids are from memory), the update timer, Heroic, Discord voice and screen share, Chiaki.
-- Waydroid and the whole Android layer; Steam/Proton launching.
+- Waydroid and the whole Android layer; Steam games; larger Windows games.
 - **Discord Rich Presence against the real Discord**, and **RetroAchievements against the real server** (only fakes were used);
   PS1 and N64 achievement memory maps use `rcheevos`' default regions, which the cores' memory exposure wasn't checked against.
 - Controller hardware: the pad-mouse through `/dev/uinput`, the 8BitDo 2C in either mode, PlayStation pads. The on-screen keyboard

@@ -35,6 +35,7 @@ REPORT = ["systemctl --failed --no-legend --plain", "systemctl --user --failed -
 
 class Machine:
     def __init__(self, name, extra):
+        self.asked = 0
         self.name, self.qmp_path, self.serial_path = name, out / f"{name}.qmp", out / f"{name}.serial"
         self.proc = subprocess.Popen(
             ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "12288", "-machine", "q35",
@@ -69,7 +70,7 @@ class Machine:
                 return reply
 
     def key(self, name):
-        self.command("send-key", keys=[{"type": "qcode", "data": name}])
+        self.command("send-key", keys=[{"type": "qcode", "data": k} for k in name.split("+")])
 
     def picture(self, label):
         """Saved as PNG; a small JPEG also goes into the job's log, so the result can be seen without the download."""
@@ -93,8 +94,9 @@ class Machine:
         return None
 
     def ask(self, command, seconds=60):
-        self.serial.sendall(f"{command}; echo \"<<$?>>\"\n".encode())
-        m = self.wait_for(rb"(?s)(.*?)<<(\d+)>>", seconds)
+        self.asked += 1                 # numbered, so that a late answer isn't taken for the next one's
+        self.serial.sendall(f"{command}; echo \"<<{self.asked}:$?>>\"\n".encode())
+        m = self.wait_for(rb"(?s)(?:.*<<%d:\d+>>)?(.*?)<<%d:(\d+)>>" % (self.asked - 1, self.asked), seconds)
         return (int(m[2]), m[1].decode(errors="replace").replace("\r", "").strip()) if m else (-1, "(no answer)")
 
     def stop(self):
@@ -202,13 +204,15 @@ def games(disc_image):
             time.sleep(seconds)
             alive = running(name)
             vm.picture(name)
-            vm.key("ret" if name == "windows" else "esc")
+            vm.key({"windows": "ret", "nds": "alt+f4"}.get(name, "esc"))
             time.sleep(6)
+            if name in ("psp", "nds", "dolphin"):
+                vm.picture(f"{name}-after-quit-key")
             left = running(name)
             print(f"{'ok    ' if alive else 'FAILED'} {name}: {'running' if alive else 'not running'} after {seconds} s, "
                   f"{'still there after' if left else 'closed by'} the quit key\n{log_of(name)}", flush=True)
             broken += [] if alive else [name]
-            vm.ask(f"systemctl --user stop t-{name}")
+            vm.ask(f"systemctl --user kill -s KILL t-{name}")     # some emulators take their time over a plain stop
             time.sleep(2)
         for name, command in EXPLAINED:
             start(name, command)
