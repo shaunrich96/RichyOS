@@ -227,12 +227,12 @@ def test_main_prepares_xemu_config_before_exec(tmp_path, cores, bios, monkeypatc
     assert (tmp_path / "home/.local/share/xemu/xemu/xemu.toml").exists()
 
 
-def test_nintendo_ds_uses_standalone_melonds_with_the_rom_as_one_argument(tmp_path, cores, bios, monkeypatch):
+def test_nintendo_ds_uses_standalone_melonds_fullscreen_with_the_rom_as_the_last_argument(tmp_path, cores, bios, monkeypatch):
     from richy import romlaunch
     p = rom(tmp_path, "-Weird name (Europe).nds")
     monkeypatch.setattr(romlaunch.shutil, "which", lambda n: "/usr/bin/melonDS" if n == "melonDS" else None)
-    assert build_command(p, cores, bios) == ["melonDS", str(p)]
+    assert build_command(p, cores, bios) == ["melonDS", "-f", str(p)]
     monkeypatch.setattr(romlaunch.shutil, "which", lambda n: "/usr/bin/melonds" if n == "melonds" else None)
-    assert build_command(p, cores, bios) == ["melonds", str(p)]
+    assert build_command(p, cores, bios) == ["melonds", "-f", str(p)]
     monkeypatch.setattr(romlaunch.shutil, "which", lambda n: None)
-    assert build_command(p, cores, bios) == ["melonDS", str(p)]
+    assert build_command(p, cores, bios) == ["melonDS", "-f", str(p)]

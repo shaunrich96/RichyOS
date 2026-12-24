@@ -149,8 +149,8 @@ def build_command(rom, core_dir=None, bios_dir=None) -> list:
         return [*base, "-full-screen", "-dvd_path", str(rom)]
     if sid == "psp":
         return [_ppsspp_bin(), "--fullscreen", str(rom)]
-    if sid == "nds":                           # standalone melonDS; no flags, so nothing here can be wrong about its CLI
-        return [_melonds_bin(), str(rom)]
+    if sid == "nds":                           # standalone melonDS (0.9.5 and later know -f / --fullscreen)
+        return [_melonds_bin(), "-f", str(rom)]
     if sid == "vita":
         if rom.suffix.lower() != ".psvita":
             return ["Vita3K", str(rom)]        # .vpk/.zip/.pkg: Vita3K installs it, you then launch from the XMB
