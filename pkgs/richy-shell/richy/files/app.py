@@ -218,7 +218,10 @@ class Host(QObject):
             return self.say("Use Restore to bring it back")
         if e["isDir"]:
             return self._go(Path(e["path"]))
-        argv = model.open_argv(e["path"])
+        is_rom = bool(detect_system(Path(e["path"])))
+        # these two are normally text and music, so xdg-open would not start the game
+        direct = is_rom and Path(e["path"]).suffix.lower() in (".md", ".m3u")
+        argv = ["richy-rom", e["path"]] if direct else model.open_argv(e["path"])
         self.launched.append(argv)
         if self.dry_run:
             return
@@ -228,7 +231,7 @@ class Host(QObject):
         except OSError as err:
             self.say(f"Cannot open it: {err.strerror or err}")
             return
-        if detect_system(Path(e["path"])):               # a game opened from here counts for the Recent row
+        if is_rom:               # a game opened from here counts for the Recent row
             library.remember_launched(library.Paths.default(), ["richy-rom", e["path"]])
 
     # -- view options

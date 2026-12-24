@@ -219,7 +219,7 @@ def test_right_stick_never_scrolls():
 
 def test_games_running_matches_known_game_processes():
     assert games_running(["bash", "pcsx2-qt", "kwin_wayland"])
-    assert games_running(["richy-player"]) and games_running(["Vita3K"]) and games_running(["reaper"])
+    assert games_running(["richy-player"]) and games_running(["Vita3K"]) and games_running(["vita3k"]) and games_running(["reaper"])
     assert not games_running(["bash", "richy-xmb", "gamescope", "plasmashell"])
 
 

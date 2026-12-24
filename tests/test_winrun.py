@@ -67,6 +67,20 @@ def test_register_new_programs(tmp_path):
     assert winrun.register_new_programs(prefix, winrun.list_exes(prefix) - {Path(saved[0]["exe"])}, reg) == []  # no dupes
 
 
+def test_the_packaged_proton_is_looked_for_where_arch_puts_it():
+    source = Path(winrun.__file__).read_text()
+    assert "/usr/share/steam/compatibilitytools.d" in source and "compatibility_tools.d" not in source
+
+
+def test_wines_own_programs_are_not_registered_as_installed(tmp_path):
+    prefix, reg = tmp_path / "pfx-new", tmp_path / "windows.json"
+    before = winrun.list_exes(prefix)
+    for folder, exe in (("Internet Explorer", "iexplore.exe"), ("Windows Media Player", "wmplayer.exe"),
+                        ("Windows NT", "wordpad.exe"), ("Common Files", "x.exe"), ("Cool Game", "cool.exe")):
+        _installed(prefix, folder, {exe: 100})
+    assert [e["name"] for e in winrun.register_new_programs(prefix, before, reg)] == ["Cool Game"]
+
+
 def test_main_dry_run(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("RICHY_DATA_DIR", str(tmp_path))
     exe = tmp_path / "dl" / "Cool Setup.exe"

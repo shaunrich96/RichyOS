@@ -67,6 +67,15 @@ def test_scan_apps_skips_hidden(tmp_path):
     assert items[0]["icon"] == "alpha"
 
 
+def test_a_system_app_the_user_has_hidden_stays_hidden(tmp_path):
+    user, system = tmp_path / "user", tmp_path / "system"
+    for d, extra in ((user, "NoDisplay=true\n"), (system, "")):
+        d.mkdir()
+        (d / "a.desktop").write_text("[Desktop Entry]\nType=Application\nName=Alpha\nExec=alpha\n" + extra)
+    assert scan_apps([user, system]) == []
+    assert [i["title"] for i in scan_apps([system])] == ["Alpha"]
+
+
 def test_build_categories_empty_home(tmp_path):
     env = Paths(home=tmp_path, steam_roots=[tmp_path / "s"], rom_root=tmp_path / "roms",
                 windows_registry=tmp_path / "w.json", app_dirs=[tmp_path / "apps"])
@@ -104,7 +113,7 @@ def test_scan_vita_reads_installed_titles(tmp_path):
     items = scan_vita(tmp_path)
     by_id = {i["id"]: i for i in items}
     assert by_id["vita:PCSE00005"]["title"] == "Street Fighter X Tekken"
-    assert by_id["vita:PCSE00005"]["argv"] == ["Vita3K", "--fullscreen", "-r", "PCSE00005"]
+    assert by_id["vita:PCSE00005"]["argv"] == ["vita3k", "--fullscreen", "-r", "PCSE00005"]
     assert by_id["vita:PCSA00001"]["title"] == "PCSA00001"
 
 

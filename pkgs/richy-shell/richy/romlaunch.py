@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from .player.main import report_error
-from .systems import SYSTEMS, detect_system
+from .systems import SYSTEMS, detect_system, vita3k_bin
 
 MiB = 1024 * 1024
 
@@ -153,11 +153,11 @@ def build_command(rom, core_dir=None, bios_dir=None) -> list:
         return [_melonds_bin(), "-f", str(rom)]
     if sid == "vita":
         if rom.suffix.lower() != ".psvita":
-            return ["Vita3K", str(rom)]        # .vpk/.zip/.pkg: Vita3K installs it, you then launch from the XMB
+            return [vita3k_bin(), str(rom)]    # .vpk/.zip/.pkg: Vita3K installs it, you then launch from the XMB
         tid = _vita_title_id(rom)
         if not tid:
             raise LaunchError(f"{rom.name} must contain the game's title ID (like PCSE00005) on its first line.")
-        return ["Vita3K", "--fullscreen", "-r", tid]
+        return [vita3k_bin(), "--fullscreen", "-r", tid]
     for core in system.cores:
         if (core_dir / core).exists():
             return ["richy-player", "--fullscreen", "--system", system.id, "--core", str(core_dir / core), str(rom)]

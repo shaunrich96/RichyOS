@@ -121,7 +121,7 @@ def test_psp_falls_back_to_ppssppsdl_name(tmp_path, cores, bios, monkeypatch):
 def test_vita_launcher_file_runs_title_id(tmp_path, cores, bios):
     p = tmp_path / "Game.psvita"
     p.write_text("\nPCSE00005\n")
-    assert build_command(p, cores, bios) == ["Vita3K", "--fullscreen", "-r", "PCSE00005"]
+    assert build_command(p, cores, bios) == ["vita3k", "--fullscreen", "-r", "PCSE00005"]
 
 
 def test_vita_launcher_file_without_id_is_readable_error(tmp_path, cores, bios):
@@ -133,7 +133,7 @@ def test_vita_launcher_file_without_id_is_readable_error(tmp_path, cores, bios):
 
 def test_vpk_opens_vita3k_installer(tmp_path, cores, bios):
     p = rom(tmp_path, "Game.vpk")
-    assert build_command(p, cores, bios) == ["Vita3K", str(p)]
+    assert build_command(p, cores, bios) == ["vita3k", str(p)]
 
 
 # ---- GameCube / Wii (Dolphin) and Xbox (xemu) ----------------------------------------------------

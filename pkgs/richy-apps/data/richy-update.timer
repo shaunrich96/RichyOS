@@ -1,5 +1,7 @@
 [Unit]
 Description=RichyOS: daily app updates
+# not on the live USB (archiso boots with archisobasedir=...): everything written there lands in RAM
+ConditionKernelCommandLine=!archisobasedir
 
 [Timer]
 OnBootSec=3min

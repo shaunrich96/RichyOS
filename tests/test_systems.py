@@ -5,7 +5,7 @@ from richy.systems import SYSTEMS, detect_system, clean_title
 
 
 @pytest.mark.parametrize("name,expected", [
-    ("a.nes", "nes"), ("a.sfc", "snes"), ("a.smc", "snes"), ("a.md", "genesis"),
+    ("a.nes", "nes"), ("a.sfc", "snes"), ("a.smc", "snes"),
     ("a.gen", "genesis"), ("a.z64", "n64"), ("a.n64", "n64"), ("a.v64", "n64"),
     ("a.cue", "ps1"), ("a.pbp", "ps1"),
 ])
@@ -13,6 +13,29 @@ def test_detect_by_extension(tmp_path, name, expected):
     p = tmp_path / name
     p.write_bytes(b"x")
     assert detect_system(p) == expected
+
+
+def test_markdown_and_music_playlists_are_not_games(tmp_path):
+    (tmp_path / "README.md").write_text("# Notes\n" + "text " * 200)
+    (tmp_path / "radio.m3u").write_text("#EXTM3U\nhttp://radio.example/stream\nsong.mp3\n")
+    (tmp_path / "empty.m3u").write_text("")
+    assert [detect_system(tmp_path / n) for n in ("README.md", "radio.m3u", "empty.m3u")] == [None] * 3
+
+
+def test_mega_drive_dumps_and_disc_playlists_are_still_games(tmp_path):
+    (tmp_path / "sonic.md").write_bytes(bytes(0x100) + b"SEGA MEGA DRIVE " + bytes(64))
+    (tmp_path / "ff7.m3u").write_text("#EXTM3U\nFF7 (Disc 1).cue\nFF7 (Disc 2).chd\n")
+    assert detect_system(tmp_path / "sonic.md") == "genesis" and detect_system(tmp_path / "ff7.m3u") == "ps1"
+    folder = tmp_path / "genesis"                      # in a system's own folder the folder decides
+    folder.mkdir()
+    (folder / "odd.md").write_bytes(b"x")
+    assert detect_system(folder / "odd.md") == "genesis"
+
+
+def test_vita3k_is_called_by_the_name_that_is_installed(monkeypatch):
+    for installed, want in (({"vita3k"}, "vita3k"), ({"Vita3K"}, "Vita3K"), (set(), "vita3k")):
+        monkeypatch.setattr(systems.shutil, "which", lambda n: n if n in installed else None)
+        assert systems.vita3k_bin() == want
 
 
 def test_detect_by_parent_dir(tmp_path):

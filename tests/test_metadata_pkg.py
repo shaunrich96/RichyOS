@@ -501,6 +501,75 @@ dlg._save()
 with sqlite3.connect(m.MetadataCache().db_path) as conn:
     row = conn.execute("SELECT rom_hash, metadata_json FROM metadata WHERE rom_path = ?", (rom_path,)).fetchone()
 out["edit"] = [row[0], json.loads(row[1])["name"], json.loads(row[1])["local_cover"] == cached.local_cover]
+
+# ---- pictures the user chooses, the provider box and Refresh
+import time
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QDialog
+png = Path(home) / "pic.png"
+QImage(8, 8, QImage.Format_RGB32).save(str(png))
+class PngStream:
+    async def iter_chunked(self, n): yield png.read_bytes()
+Resp.content = PngStream()
+def until(ready):
+    end = time.time() + 20
+    while not ready() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert ready()
+def saved(): return m.MetadataCache().get(rom_path)
+
+ed = ui.MetadataEditorDialog(saved(), None)
+ed.cover_url_edit.setText("https://cdn.example/mine.png")
+ed._download_cover()
+until(ed.save_btn.isEnabled)
+before = saved().cover_url
+ed._save()
+out["editor_url"] = ["before save" if before != "https://cdn.example/mine.png" else "too early", saved().cover_url,
+                     Path(saved().local_cover).is_file()]
+
+win._filter_roms()
+win.rom_list.setCurrentRow(0)
+win.current_metadata[rom_path] = saved()
+def pick(art):
+    class Picker:
+        def __init__(self, *a): pass
+        def exec(self): return QDialog.Accepted
+        def get_selected(self): return art
+    ui.ArtworkPickerDialog = Picker
+    win.statusBar().showMessage("")
+    win._manage_artwork()
+    until(lambda: win.statusBar().currentMessage().startswith(("Picture saved", "Could not")))
+pick({"url": "https://cdn.example/alt.png", "source": "igdb"})
+out["picked"] = [saved().cover_url, Path(saved().local_cover).is_file()]
+Resp.status = 404
+pick({"url": "https://cdn.example/gone.png", "source": "igdb"})
+Resp.status = 200
+out["failed_pick_keeps"] = saved().cover_url == "https://cdn.example/alt.png" and Path(saved().local_cover).is_file()
+
+win.provider_filter.setCurrentText("MobyGames")
+win._refresh_metadata()
+out["no_key"] = win.statusBar().currentMessage()
+class Moby(m.MetadataProvider):
+    def get_name(self): return "mobygames"
+    async def search(self, query, system=""):
+        return [m.GameMetadata(source="mobygames", source_id="7", name="Zelda", description="Fresh details")]
+async def aclose(self): pass
+Sess.close = aclose
+out["asked"] = []
+real = m.MetadataManager.fetch_all_metadata
+async def spy(self, roms, provider="", force=False):
+    out["asked"].append([provider, force])
+    return await real(self, roms, provider, force)
+m.MetadataManager.fetch_all_metadata = spy
+m.MetadataManager._init_providers = lambda self: self.providers.append(Moby({}))
+m.ArtworkDownloader.download_artwork = lambda self, meta: asyncio.sleep(0)
+win.metadata_manager = m.MetadataManager({})
+ui.FetchWorker([rom], {}, "mobygames").run()
+win._refresh_metadata()
+until(win.refresh_btn.isEnabled)
+out["refreshed"] = [win.desc_label.text(), saved().description, bool(saved().local_cover)]
 print("RESULT " + json.dumps(out))
 '''
 
@@ -523,6 +592,12 @@ def test_the_metadata_window_actions_work(tmp_path):
     assert out["cover_saved"] is True and out["finished_after_download"] == 1
     assert out["finished_after_failure"] == 1
     assert out["edit"] == ["hash1", "Zelda II", True]
+    assert out["editor_url"] == ["before save", "https://cdn.example/mine.png", True]
+    assert out["picked"] == ["https://cdn.example/alt.png", True]
+    assert out["failed_pick_keeps"] is True
+    assert out["asked"] == [["mobygames", False], ["mobygames", True]]
+    assert out["refreshed"] == ["Fresh details", "Fresh details", True]
+    assert "no key" in out["no_key"]
 
 
 # ---- review minors: logos, big disc images, runaway downloads -------------------------------------------------------
@@ -698,3 +773,67 @@ def test_a_different_rom_saved_over_the_same_file_name_is_not_given_the_old_game
     assert cache.get(str(rom), "new-hash") is None                   # new content: look it up again
     assert cache.get(str(rom), "old-hash").name == "Old Game"
     assert cache.get(str(rom)).name == "Old Game"                    # a path-only lookup (the dock) still works
+
+
+# ---- which provider, and looking a game up again ----------------------------------------------------------------------
+
+def _provider(scraper, name, asked, found=True):
+    class P(scraper.MetadataProvider):
+        def get_name(self):
+            return name
+
+        async def search(self, query, system=""):
+            asked.append(name)
+            return [scraper.GameMetadata(source=name, source_id="1", name="Zelda", description=f"from {name}")] if found else []
+    return P()
+
+
+def test_a_named_provider_is_the_only_one_asked_and_refresh_goes_past_the_saved_copy(scraper, tmp_path):
+    asked, manager = [], scraper.MetadataManager({})
+    manager.providers = [_provider(scraper, "igdb", asked), _provider(scraper, "mobygames", asked)]
+    rom = scraper.ROMInfo(path=str(make_snes_rom(tmp_path)), filename="Zelda.sfc", extension=".sfc", size=1, md5="h",
+                          system="snes", name="Zelda")
+
+    def fetch(*a, **kw):
+        asked.clear()
+        return asyncio.run(manager.fetch_metadata(rom, *a, **kw)).source, list(asked)
+    assert fetch() == ("igdb", ["igdb"])
+    assert fetch() == ("igdb", [])                                      # saved
+    assert fetch("MobyGames") == ("mobygames", ["mobygames"])           # saved, but from another provider
+    assert fetch(force=True) == ("igdb", ["igdb"])
+    manager.providers = [_provider(scraper, "igdb", asked, found=False)]
+    assert fetch(force=True) == ("igdb", ["igdb"])                      # nothing online: the saved details are kept
+
+
+def test_fetch_command_honours_rom_and_provider(scraper, tmp_path, monkeypatch, capsys):
+    zelda = make_snes_rom(tmp_path)
+    make_snes_rom(tmp_path, "Metroid.sfc").write_bytes(b"other")
+    asked = []
+    monkeypatch.setattr(scraper.MetadataManager, "_init_providers", lambda self: self.providers.extend(
+        [_provider(scraper, "igdb", asked), _provider(scraper, "mobygames", asked)]))
+
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["richy-metadata", *args])
+        asyncio.run(scraper.main())
+    run("fetch", "--rom", str(zelda), "--provider", "mobygames")
+    assert asked == ["mobygames"]
+    assert [(p, m.source) for p, m in scraper.MetadataCache().get_all()] == [(str(zelda), "mobygames")]
+    for bad in (["--provider", "nope"], ["--rom", str(tmp_path / "missing.sfc")]):
+        with pytest.raises(SystemExit) as e:
+            run("fetch", *bad)
+        assert "richy-metadata:" in str(e.value)
+
+
+def test_mobygames_is_asked_for_the_platform_by_number(scraper):
+    p = scraper.MobyGamesProvider({"mobygames_key": "k"})
+    p.session = RoutedSession(lambda *a: {"games": []})
+    asyncio.run(p.search("Zelda", "snes"))
+    assert p.session.calls[0][2]["platform"] == 15
+    assert set(p.PLATFORM_IDS) == set(scraper.ROMScanner.SYSTEM_EXTS)
+
+
+def test_the_scanner_accepts_every_kind_of_file_the_dock_shows(scraper):
+    from richy.systems import SYSTEMS
+    for s in SYSTEMS.values():
+        assert set(s.exts) | {".zip"} <= set(scraper.ROMScanner.SYSTEM_EXTS[s.id]), s.id
+    assert ".chd" in scraper.ROMScanner.SYSTEM_EXTS["ps1"] and ".rvz" in scraper.ROMScanner.SYSTEM_EXTS["wii"]

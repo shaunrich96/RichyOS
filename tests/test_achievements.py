@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import stat
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -10,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from richy import achievements as ra
+from richy import chd
 from richy.systems import SYSTEMS
 
 
@@ -495,3 +498,72 @@ print("closed")
 """
     r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0 and "closed" in r.stdout, (r.returncode, r.stderr[-400:])
+
+
+# ---- which game is it: compressed discs ------------------------------------------------------------------------------
+
+def _psx_disc(folder):
+    """A tiny PlayStation disc (raw 2352-byte sectors) as disc.cue + disc.bin, big enough to need several reads."""
+    exe_at, exe = 250, b"PS-X EXE" + bytes(20) + (28672 - 2048).to_bytes(4, "little") + bytes(i * 7 % 251 for i in range(28672 - 32))
+    cnf = b"BOOT = cdrom:\\SLUS_000.01;1\r\n"
+
+    def record(name, sector, size):
+        r = bytearray(33) + name + (b"" if len(name) % 2 else b"\0")
+        r[0], r[32] = len(r), len(name)
+        r[2:6], r[10:14] = sector.to_bytes(4, "little"), size.to_bytes(4, "little")
+        return bytes(r)
+    sectors = {16: b"\x01CD001\x01".ljust(156, b"\0") + record(b"\0", 20, 2048),
+               20: record(b"\0", 20, 2048) + record(b"\1", 20, 2048) + record(b"SLUS_000.01;1", exe_at, len(exe))
+               + record(b"SYSTEM.CNF;1", 21, len(cnf)), 21: cnf}
+    sectors.update({exe_at + i: exe[i * 2048:(i + 1) * 2048] for i in range(14)})
+    sync = b"\0" + b"\xff" * 10 + b"\0"
+    with open(folder / "disc.bin", "wb") as f:
+        for n in range(600):
+            bcd = [int(str(v), 16) for v in ((n + 150) // 4500, (n + 150) // 75 % 60, (n + 150) % 75)]
+            f.write((sync + bytes(bcd) + b"\x02" + bytes(8) + sectors.get(n, b"").ljust(2048, b"\0")).ljust(2352, b"\0"))
+    (folder / "disc.cue").write_text('FILE "disc.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n')
+    return folder / "disc.cue"
+
+
+def _hash_sent_for(lib, path):
+    srv = FakeRA()
+    s = new_session(lib, srv, {"frame": 0}, [])
+    s.start("tester", "tok123", console_id=12, rom_path=str(path))
+    s.wait(lambda: s.ready or s.error, timeout=10)
+    s.close()
+    return [q.get("m") for q in srv.asked("achievementsets")]
+
+
+def test_a_chd_disc_is_recognised_as_the_same_game_as_its_cue_sheet(rcheevos_lib, tmp_path):
+    if not shutil.which("chdman"):
+        pytest.skip("chdman (mame-tools) is not installed")
+    cue, chd = _psx_disc(tmp_path), tmp_path / "disc.chd"
+    subprocess.run(["chdman", "createcd", "-i", str(cue), "-o", str(chd)], check=True, capture_output=True)
+    want = _hash_sent_for(rcheevos_lib, cue)
+    assert want and len(want[0]) == 32
+    assert _hash_sent_for(rcheevos_lib, chd) == want
+
+
+def test_a_chd_is_read_in_pieces_with_the_tracks_own_data_offset(tmp_path):
+    frames = [bytes(24) + bytes([i % 256]) * 2048 + bytes(376) for i in range(600)]
+    calls = []
+
+    def chdman(argv, **kw):
+        if argv[1] == "info":
+            return subprocess.CompletedProcess(argv, 0, "Metadata: TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:600 PREGAP:0\n", "")
+        at = {k: argv[argv.index(k) + 1] for k in ("-o", "-isb", "-ib")}
+        calls.append(int(at["-ib"]))
+        Path(at["-o"]).write_bytes(b"".join(frames)[int(at["-isb"]):int(at["-isb"]) + int(at["-ib"])])
+        return subprocess.CompletedProcess(argv, 0)
+    t = chd.ChdTrack("disc.chd", run=chdman)
+    assert t.read(255, 4096) == b"\xff" * 2048 + b"\x00" * 2048           # across two pieces
+    assert t.read(1, 10) == b"\x01" * 10 and len(calls) == 2              # the first piece was kept
+    assert t.read(599, 4096) == bytes([599 % 256]) * 2048 and t.read(600, 10) == b""
+
+
+def test_a_broken_chd_or_no_chdman_just_means_no_trophies(rcheevos_lib, tmp_path, monkeypatch):
+    bad = tmp_path / "bad.chd"
+    bad.write_bytes(b"not a chd")
+    assert _hash_sent_for(rcheevos_lib, bad) == []
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert _hash_sent_for(rcheevos_lib, bad) == []

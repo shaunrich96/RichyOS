@@ -20,6 +20,9 @@ from .player.main import report_error
 _INSTALLER_RE = re.compile(r"(^|[^a-z])(setup|install|installer)([^a-z]|$)|\.msi$", re.I)
 _JUNK_RE = re.compile(r"unins|uninstall|crash|redist|vcredist|dxsetup|dotnet|setup|install|update|helper", re.I)
 
+# what Wine itself puts under Program Files when it creates a prefix; never something the user installed
+_WINE_FOLDERS = {"internet explorer", "windows media player", "windows nt", "common files"}
+
 
 def data_dir() -> Path:
     return Path(os.environ.get("RICHY_DATA_DIR", Path.home() / ".local/share/richy"))
@@ -30,7 +33,7 @@ def find_proton(search_dirs=None):
     if search_dirs is None:
         override = os.environ.get("RICHY_PROTON_DIR")
         dirs = [Path(override)] if override else [
-            Path("/usr/share/steam/compatibility_tools.d"),
+            Path("/usr/share/steam/compatibilitytools.d"),
             Path.home() / ".local/share/Steam/compatibilitytools.d",
             Path.home() / ".steam/root/compatibilitytools.d"]
     else:
@@ -106,6 +109,8 @@ def register_new_programs(prefix: Path, before: set, registry: Path) -> list:
         if _JUNK_RE.search(exe.stem):
             continue
         folder = exe.relative_to(next(p for p in exe.parents if p.name.startswith("Program Files"))).parts[0]
+        if folder.lower() in _WINE_FOLDERS:
+            continue
         if folder not in by_folder or exe.stat().st_size > by_folder[folder].stat().st_size:
             by_folder[folder] = exe
     entries = [{"name": folder, "exe": str(exe), "prefix": Path(prefix).name}

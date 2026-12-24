@@ -13,8 +13,9 @@
     <icon name="applications-games"/>
   </mime-type>
   <mime-type type="application/x-richy-rom-genesis">
+    <!-- not *.md (Markdown) or, below, *.m3u (music playlists): the Files app and the dock look inside those instead -->
     <comment>Sega Genesis game</comment>
-    <glob weight="80" pattern="*.md"/><glob weight="80" pattern="*.gen"/><glob weight="80" pattern="*.smd"/>
+    <glob weight="80" pattern="*.gen"/><glob weight="80" pattern="*.smd"/>
     <icon name="applications-games"/>
   </mime-type>
   <mime-type type="application/x-richy-rom-n64">
@@ -25,7 +26,7 @@
   <mime-type type="application/x-richy-rom-ps1">
     <comment>PlayStation disc image</comment>
     <glob weight="80" pattern="*.cue"/><glob weight="80" pattern="*.pbp"/>
-    <glob weight="80" pattern="*.m3u"/><glob weight="80" pattern="*.ccd"/>
+    <glob weight="80" pattern="*.ccd"/>
     <icon name="applications-games"/>
   </mime-type>
   <mime-type type="application/x-richy-rom-disc">
