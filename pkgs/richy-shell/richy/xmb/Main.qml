@@ -6,7 +6,8 @@ Window {
     id: win
     width: 1280
     height: 720
-    visible: true
+    // truly full screen in the menu, so that the desktop's top bar doesn't cover its edge; the dock is maximised by a KWin rule
+    visibility: mode === "full" ? Window.FullScreen : Window.Windowed
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     title: "RichyOS XMB"

@@ -2,6 +2,7 @@
  * Frame (64x48 XRGB8888): R = 255 while RetroPad A is held else frame*4,
  * G = first byte of the ROM, B = 16 * (value of core option fake_gain, default 7).
  * Audio: 440 Hz tone (unless FAKECORE_SILENT is set).  SRAM: 1 KiB, byte 0 counts frames.
+ * With FAKECORE_LOG=1 it uses the frontend's log function without checking that there is one, as the N64 core does.
  * With FAKECORE_HW=1 it requests an OpenGL context and clears it to green. */
 #include <stdbool.h>
 #include <stddef.h>
@@ -67,6 +68,12 @@ bool retro_load_game(const struct retro_game_info *g) {
     unsigned fmt = 1;
     frame = 0; memset(sram, 0, sizeof sram); memset(sysram, 0, sizeof sysram); use_hw = false;
     if (!env(10, &fmt)) return false;
+    if (getenv("FAKECORE_LOG")) {
+        void (*log)(int, const char *, ...) = NULL;
+        env(27, &log);
+        log(0, "fakecore: loading %s\n", g->path);
+        log(3, "fakecore: something is wrong (%d)\n", 5);
+    }
     first_byte = (g && g->data && g->size) ? ((const uint8_t *)g->data)[0] : 0;
     if (getenv("FAKECORE_HW")) {
         memset(&hw, 0, sizeof hw); hw.context_type = 1; hw.context_reset = ctx_reset; hw.depth = true; hw.bottom_left_origin = true;
