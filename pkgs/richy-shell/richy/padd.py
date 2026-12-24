@@ -40,8 +40,8 @@ class _Keymap(dict):
 
 def _build_keymap():
     e = _evdev()
-    return _Keymap(esc=e.KEY_ESC, enter=e.KEY_ENTER, up=e.KEY_UP, down=e.KEY_DOWN, left=e.KEY_LEFT,
-                   right=e.KEY_RIGHT)
+    return _Keymap(esc=e.KEY_ESC, enter=e.KEY_ENTER, tab=e.KEY_TAB, up=e.KEY_UP, down=e.KEY_DOWN,
+                   left=e.KEY_LEFT, right=e.KEY_RIGHT)
 
 
 KEYMAP = _build_keymap()

@@ -10,6 +10,7 @@ button = Cross, "b" the right one = Circle, "start" = Menu / Options):
     left stick   scroll           RB       left click
     A / Cross    Enter (confirm)  LB       right click
     B / Circle   Esc (back)       Y        middle click
+    X / Square   Tab (Search: on-screen keyboard on/off)
     D-pad        arrow keys       Menu / Options  search (Spotlight style)
     Guide or Back, tap  XMB       Guide or Back, hold 1.5 s  controller mouse on/off
 """
@@ -28,7 +29,7 @@ HOLD_SECONDS = 1.5         # hold Guide (or Back) this long to switch pad-mouse 
 # held button -> output. Names follow the SDL controller layout (a = bottom face button).
 _OUTPUTS = {
     "rightshoulder": ("btn", "left"), "leftshoulder": ("btn", "right"), "y": ("btn", "middle"),
-    "a": ("key", "enter"), "b": ("key", "esc"),
+    "a": ("key", "enter"), "b": ("key", "esc"), "x": ("key", "tab"),
     "up": ("key", "up"), "down": ("key", "down"), "left": ("key", "left"), "right": ("key", "right"),
 }
 # button pressed -> shell action (once per press)

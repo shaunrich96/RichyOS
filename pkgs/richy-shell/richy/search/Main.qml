@@ -14,12 +14,42 @@ Window {
     property var results: host ? host.results : []
     property int sel: 0
     property string queryText: field.text
+    // On-screen keyboard for a controller: the pad daemon can only send the arrow keys, Enter, Esc and Tab (the X
+    // button), so Tab toggles this keyboard and the arrows and Enter drive it.
+    property bool osk: false
+    property int oskRow: 0
+    property int oskCol: 0
+    readonly property var oskRows: [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+        ["a", "s", "d", "f", "g", "h", "j", "k", "l", "."],
+        ["z", "x", "c", "v", "b", "n", "m", "+", "-", "*"],
+        ["(", ")", "/", "space", "\u232b", "clear"]]
+    readonly property string oskCurrent: oskRows[oskRow][oskCol]
     readonly property var chips: ({ game: "GAME", app: "APP", windows: "WINDOWS", setting: "SETTING",
                                     power: "POWER", file: "FILE", calc: "CALC", web: "WEB", item: "" })
 
+    function oskMove(dr, dc) {
+        if (dr !== 0) {
+            oskRow = Math.max(0, Math.min(oskRows.length - 1, oskRow + dr))
+            oskCol = Math.min(oskCol, oskRows[oskRow].length - 1)
+        } else {
+            var n = oskRows[oskRow].length
+            oskCol = (oskCol + dc + n) % n
+        }
+    }
+    function oskPress() {
+        var k = oskCurrent
+        if (k === "space") field.text = field.text + " "
+        else if (k === "\u232b") field.text = field.text.slice(0, -1)
+        else if (k === "clear") field.text = ""
+        else field.text = field.text + k
+        field.cursorPosition = field.text.length
+    }
     function openSearch() {
         host.reindex()
         field.text = ""
+        osk = false; oskRow = 0; oskCol = 0
         sel = 0
         host.query("")
         visible = true
@@ -45,8 +75,10 @@ Window {
 
     Rectangle {
         id: panel
+        objectName: "panel"
         width: Math.min(780, win.width - 80)
-        height: bar.height + (win.results.length > 0 ? list.height + 22 : 0) + 20
+        height: (win.osk ? oskBox.y + oskBox.height
+                         : (win.results.length > 0 ? list.y + list.height : bar.y + bar.height)) + 30                    // room for the button hints
         x: (win.width - width) / 2
         y: Math.round(win.height * 0.14)
         radius: 20
@@ -92,7 +124,15 @@ Window {
                 focus: true
                 onTextChanged: host.query(text)
                 Keys.onPressed: (e) => {
-                    if (e.key === Qt.Key_Down) win.sel = Math.min(win.sel + 1, Math.max(win.results.length - 1, 0))
+                    if (e.key === Qt.Key_Tab) { win.osk = !win.osk; win.sel = 0 }
+                    else if (win.osk && e.key === Qt.Key_Down) win.oskMove(1, 0)
+                    else if (win.osk && e.key === Qt.Key_Up) win.oskMove(-1, 0)
+                    else if (win.osk && e.key === Qt.Key_Left) win.oskMove(0, -1)
+                    else if (win.osk && e.key === Qt.Key_Right) win.oskMove(0, 1)
+                    else if (win.osk && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) win.oskPress()
+                    else if (win.osk && e.key === Qt.Key_Escape) win.osk = false
+                    else if (win.osk && e.text.length > 0 && e.text >= " ") { win.osk = false; return }   // a real keyboard took over
+                    else if (e.key === Qt.Key_Down) win.sel = Math.min(win.sel + 1, Math.max(win.results.length - 1, 0))
                     else if (e.key === Qt.Key_Up) win.sel = Math.max(win.sel - 1, 0)
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) win.activateCurrent()
                     else if (e.key === Qt.Key_Escape) win.closeSearch()
@@ -111,10 +151,12 @@ Window {
 
         ListView {
             id: list
+            objectName: "list"
+            clip: true
             x: 14
             y: bar.y + bar.height + 10
             width: panel.width - 28
-            height: Math.min(win.results.length, 9) * 56
+            height: Math.min(win.results.length, win.osk ? 3 : 9) * 56      // fewer rows while the keyboard takes the room
             interactive: false
             model: win.results
             currentIndex: win.sel
@@ -191,6 +233,57 @@ Window {
                     onClicked: { win.sel = index; win.activateCurrent() }
                 }
             }
+        }
+
+        Column {
+            id: oskBox
+            visible: win.osk
+            x: 14
+            y: bar.y + bar.height + 10 + (win.results.length > 0 ? list.height + 12 : 0)
+            width: panel.width - 28
+            spacing: 6
+            Repeater {
+                model: win.oskRows
+                delegate: Row {
+                    id: krow
+                    property int r: index
+                    property var keys: modelData
+                    spacing: 6
+                    Repeater {
+                        model: krow.keys
+                        delegate: Rectangle {
+                            readonly property bool cur: win.oskRow === krow.r && win.oskCol === index
+                            width: (oskBox.width - (krow.keys.length - 1) * 6) / krow.keys.length
+                            height: 40
+                            radius: 9
+                            color: cur ? "#16304d" : "#0d1422"
+                            border.color: cur ? Palette.NEON : "#1f3550"
+                            border.width: 1
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData === "space" ? "\u2423  space" : modelData
+                                color: parent.cur ? Palette.NEON : "#cfe6ff"
+                                font.family: Palette.BODY_FONT
+                                font.pixelSize: 19
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: { win.oskRow = krow.r; win.oskCol = index; win.oskPress() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {                                     // what the pad buttons do right now
+            anchors.right: parent.right; anchors.rightMargin: 22
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 9
+            text: win.osk ? "A  type      X  results      B  back" : "X  keyboard      A  open      B  close"
+            color: "#4d6a8c"
+            font.family: Palette.DISPLAY_FONT
+            font.pixelSize: 11
+            font.letterSpacing: 1.2
         }
     }
 }

@@ -105,6 +105,14 @@ def test_a_confirms_with_enter_b_goes_back_with_escape_dpad_is_arrows():
     assert [e for e in r.events if e[0] == "btn"] == []          # A and B never click
 
 
+def test_x_presses_tab_which_opens_the_search_keyboard_and_nothing_else_clicks():
+    r = Rec(); pm = PadMouse(r)
+    t = run(pm, S("x"), 0.05)
+    run(pm, S(), 0.05, t0=t)
+    assert [e for e in r.events if e[0] == "key"] == [("key", "tab", True), ("key", "tab", False)]
+    assert [e for e in r.events if e[0] == "btn"] == [] and r.actions == []
+
+
 def test_a_and_b_do_not_click_and_shoulders_do_not_press_keys():
     r = Rec(); pm = PadMouse(r)
     run(pm, S("rightshoulder", "leftshoulder"), 0.05)
@@ -251,6 +259,7 @@ def test_uinput_capabilities_cover_every_output():
         assert code in keys
     assert {e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL} <= set(caps[e.EV_REL])
     assert KEYMAP["enter"] == e.KEY_ENTER and KEYMAP["esc"] == e.KEY_ESC
+    assert e.KEY_TAB in keys and KEYMAP["tab"] == e.KEY_TAB
 
 
 def test_the_virtual_device_is_not_a_gamepad():

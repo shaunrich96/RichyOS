@@ -187,3 +187,56 @@ def test_starting_the_xmb_again_toggles_the_running_one_instead_of_taking_over_i
         assert len(got) == 3
     finally:
         server.close()
+
+
+# ---- a controller alone: the pad daemon sends Guide as the XMB toggle and the D-pad, A and B as arrows, Enter, Esc ------
+def pad_key(ctx, k):
+    from PySide6.QtTest import QTest
+    QTest.keyClick(ctx.root, k)
+    xmb._settle(80)
+
+
+def test_a_pad_alone_can_open_browse_launch_and_leave_the_xmb(ctx):
+    from PySide6.QtCore import Qt
+    ctx.root.setProperty("mode", "dock")
+    ctx.root.setProperty("popupOpen", False)
+    xmb._settle(150)
+    ctx.host.launched.clear()
+    ctx.host.toggleRequested.emit()                       # tapping Guide runs `richy-xmb --toggle`
+    xmb._settle(300)
+    assert ctx.root.property("mode") == "full"
+    cat0 = ctx.root.property("cat")
+    pad_key(ctx, Qt.Key.Key_Right)                        # D-pad right: next category
+    assert ctx.root.property("cat") == cat0 + 1 and ctx.root.property("sel") == 0
+    pad_key(ctx, Qt.Key.Key_Down)                         # D-pad down: next item
+    assert ctx.root.property("sel") == 1
+    pad_key(ctx, Qt.Key.Key_Up)
+    assert ctx.root.property("sel") == 0
+    pad_key(ctx, Qt.Key.Key_Left)
+    assert ctx.root.property("cat") == cat0
+    pad_key(ctx, Qt.Key.Key_Right)
+    pad_key(ctx, Qt.Key.Key_Return)                       # A: launch the highlighted item
+    assert ctx.host.launched and isinstance(ctx.host.launched[0], list)
+    assert ctx.root.property("mode") == "dock"            # and the XMB steps back to the dock
+    ctx.host.toggleRequested.emit()
+    xmb._settle(300)
+    assert ctx.root.property("mode") == "full"
+    pad_key(ctx, Qt.Key.Key_Escape)                       # B: back out
+    assert ctx.root.property("mode") == "dock"
+
+
+def test_the_pad_cannot_walk_off_either_end_of_the_menu(ctx):
+    from PySide6.QtCore import Qt
+    ctx.host.toggleRequested.emit()
+    xmb._settle(300)
+    for _ in range(len(ctx.host.categories) + 3):
+        pad_key(ctx, Qt.Key.Key_Left)
+    assert ctx.root.property("cat") == 0
+    for _ in range(len(ctx.host.categories) + 3):
+        pad_key(ctx, Qt.Key.Key_Right)
+    assert ctx.root.property("cat") == len(ctx.host.categories) - 1
+    n = len(ctx.host.categories[ctx.root.property("cat")]["items"])
+    for _ in range(n + 5):
+        pad_key(ctx, Qt.Key.Key_Down)
+    assert ctx.root.property("sel") == n - 1
+    pad_key(ctx, Qt.Key.Key_Escape)
