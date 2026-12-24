@@ -172,7 +172,8 @@ ROMS = "$HOME/Games/ROMs"
 GAMES = [("nes", f'richy-rom "{ROMS}/nes/240p Test.nes"', 12), ("snes", f'richy-rom "{ROMS}/snes/Hello World.sfc"', 12),
          ("gb", f'richy-rom "{ROMS}/gb/240p Test GB.gb"', 12), ("gbc", f'richy-rom "{ROMS}/gbc/240p Test GBC.gbc"', 12),
          ("gba", f'richy-rom "{ROMS}/gba/240p Test GBA.gba"', 12), ("genesis", f'richy-rom "{ROMS}/genesis/Colours.md"', 12),
-         ("n64", f'richy-rom "{ROMS}/n64/Capture the Flag.z64"', 25), ("psp", f'richy-rom "{ROMS}/psp/Tilefinch/EBOOT.PBP"', 25),
+         ("n64", f'richy-rom "{ROMS}/n64/Hello RDP.z64"', 25),
+         ("n64-cpu", f'richy-rom "{ROMS}/n64/Hello CPU.z64"', 25), ("psp", f'richy-rom "{ROMS}/psp/Tilefinch/EBOOT.PBP"', 25),
          ("nds", f'richy-rom "{ROMS}/nds/GodMode9i.nds"', 25),
          # the same options richy-rom gives Dolphin, on a program that isn't a disc image
          ("dolphin", 'dolphin-emu --batch "--exec=/tmp/games/homebrew.dol" --config=Dolphin.Display.Fullscreen=True', 30),

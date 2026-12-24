@@ -13,7 +13,10 @@ get pinobatch/240p-test-mini/releases/download/v0.23/gb240p.gb "$roms/gb/240p Te
 cp "$roms/gb/240p Test GB.gb" "$roms/gbc/240p Test GBC.gbc"
 get pinobatch/240p-test-mini/releases/download/v0.23/240pee_mb.gba "$roms/gba/240p Test GBA.gba"
 get donth77/snes-homebrew/releases/download/v1.0.0/hello-world-region.sfc "$roms/snes/Hello World.sfc"
-get gmcnaught/n64-capture-the-flag/releases/download/v0.3.2/capture-the-flag.z64 "$roms/n64/Capture the Flag.z64"
+# standard boot code only: the N64 core can't run homebrew that brings its own (most of what libdragon makes today)
+n64=https://raw.githubusercontent.com/PeterLemon/N64/master/HelloWorld/32BPP
+curl -fsSL --retry 3 -o "$roms/n64/Hello RDP.z64" "$n64/HelloWorldRDP320x240/HelloWorldRDP32BPP320X240.N64"
+curl -fsSL --retry 3 -o "$roms/n64/Hello CPU.z64" "$n64/HelloWorldCPU320x240/HelloWorldCPU32BPP320X240.N64"
 get stjanovitz/tilefinch/releases/download/v0.1.68/tilefinch-v0.1.68-psp.zip "$work/psp.zip"
 unzip -q "$work/psp.zip" -d "$work/psp"
 mkdir -p "$roms/psp/Tilefinch"
