@@ -3,7 +3,7 @@
 # that richy-player loads through ctypes.
 pkgname=richy-rcheevos
 pkgver=12.5.0
-pkgrel=1
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
 pkgdesc='RetroAchievements runtime (rcheevos) for the RichyOS built-in player'
 arch=(x86_64)
 url='https://github.com/RetroAchievements/rcheevos'

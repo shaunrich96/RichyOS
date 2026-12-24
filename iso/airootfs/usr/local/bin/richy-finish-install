@@ -6,6 +6,7 @@ set -euo pipefail
 
 target="${1:-/mnt}"
 repo_src="${RICHY_REPO_SRC:-/opt/richy-repo}"
+repo_url="https://github.com/shaunrich96/RichyOS/releases/download/packages"   # the same address as in richy/updater.py
 
 die() { echo "richy-finish-install: $*" >&2; exit 1; }
 
@@ -26,6 +27,12 @@ if ! grep -q '^\[richy\]' "$conf"; then
 fi
 
 arch-chroot "$target" pacman -Sy --noconfirm --needed richy-desktop richy-hardware richy-apps
+
+# Installed from the image's own copy, so the result is what the image was built with. From now on `pacman -Syu` looks at
+# the published packages first; the copy stays as the fallback for when they can't be reached.
+if ! grep -qF "Server = $repo_url" "$conf"; then
+  sed -i "s|^Server = file:///opt/richy-repo\$|Server = $repo_url\n&|" "$conf"
+fi
 
 # archinstall created the user(s) before richy-desktop existed, so /etc/skel's desktop files (window rule, shortcuts,
 # cursor) never reached them: copy them in now, never replacing a file the user already has.

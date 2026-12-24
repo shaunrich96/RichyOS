@@ -3,7 +3,7 @@
 # and its window come from the other RichyOS repository (MIT); the dock shows the covers it saves. Builds from $startdir.
 pkgname=richy-metadata
 pkgver=1.0.0
-pkgrel=1
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
 pkgdesc='RichyOS game art scraper: cover art and descriptions for your ROMs'
 arch=(any)
 url='https://github.com/shaunrich96/RichyOS'

@@ -1,5 +1,5 @@
 [Unit]
-Description=RichyOS: daily app updates
+Description=RichyOS: daily RichyOS and app updates
 # not on the live USB (archiso boots with archisobasedir=...): everything written there lands in RAM
 ConditionKernelCommandLine=!archisobasedir
 

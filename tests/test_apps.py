@@ -82,17 +82,17 @@ def test_config_defaults_to_never_upgrading_the_base_system_unattended(tmp_path)
 
 def test_auto_runs_flatpaks_by_default_and_the_system_upgrade_only_when_enabled():
     r = FakeRun()
-    assert updater.auto(r, updater.Config(auto_flatpak=True, auto_system=False)) == 0
+    assert updater.auto(r, updater.Config(auto_flatpak=True, auto_system=False, auto_richyos=False)) == 0
     assert ["pacman", "-Syu", "--noconfirm"] not in r.calls
     assert ["flatpak", "update", "--system", "-y", "--noninteractive"] in r.calls
     r2 = FakeRun()
-    updater.auto(r2, updater.Config(auto_flatpak=True, auto_system=True))
+    updater.auto(r2, updater.Config(auto_flatpak=True, auto_system=True, auto_richyos=False))
     assert ["pacman", "-Syu", "--noconfirm"] in r2.calls
 
 
 def test_auto_returns_nonzero_if_any_step_failed_so_systemd_retries():
     r = FakeRun({"flatpak update": (1, "offline")})
-    assert updater.auto(r, updater.Config(True, False)) != 0
+    assert updater.auto(r, updater.Config(True, False, False)) != 0
 
 
 def test_pending_system_updates_parse_checkupdates_and_treat_exit_2_as_none():

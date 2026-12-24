@@ -1,5 +1,7 @@
-"""richy-update: keep the bundled apps current.
+"""richy-update: keep RichyOS and the bundled apps current.
 
+RichyOS itself (the richy-* packages) is updated from the packages GitHub builds out of the repository and publishes at
+REPO_URL (`richy-update auto`, unless /etc/richy/update.conf says AUTO_RICHYOS=false).
 Flatpak apps are installed and updated automatically (a systemd timer runs `richy-update auto`).
 The base system is only upgraded unattended if /etc/richy/update.conf says AUTO_SYSTEM=true (default: no,
 partial or surprise Arch upgrades are not something to do while you sleep). AUR apps are checked and announced.
@@ -7,8 +9,12 @@ partial or surprise Arch upgrades are not something to do while you sleep). AUR 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
+import pwd
+import re
+import shutil
 import subprocess
 import urllib.parse
 import urllib.request
@@ -19,12 +25,17 @@ from . import apps
 from .apps import default_run
 
 FLATPAK_UPDATE = ["flatpak", "update", "--system", "-y", "--noninteractive"]
+REPO_URL = "https://github.com/shaunrich96/RichyOS/releases/download/packages"
+WORK = Path("/var/cache/richy-update")
+PACMAN_DB = Path("/var/lib/pacman")
+RUN_USER = Path("/run/user")
 
 
 @dataclass(frozen=True)
 class Config:
     auto_flatpak: bool = True
     auto_system: bool = False
+    auto_richyos: bool = True
 
 
 def load_config(path) -> Config:
@@ -37,7 +48,8 @@ def load_config(path) -> Config:
                 values[k.strip().upper()] = v.strip().strip("'\"").lower() in ("1", "true", "yes", "on")
     except OSError:
         pass
-    return Config(values.get("AUTO_FLATPAK", True), values.get("AUTO_SYSTEM", False))
+    return Config(values.get("AUTO_FLATPAK", True), values.get("AUTO_SYSTEM", False),
+                  values.get("AUTO_RICHYOS", True))
 
 
 def ensure_flathub(run) -> int:
@@ -71,9 +83,110 @@ def update_flatpaks(run) -> int:
     return rc
 
 
-def auto(run, cfg: Config) -> int:
+def _packages(out: str) -> dict:
+    """name -> version from `pacman -Sl` ("repo name version ...") or `pacman -Q` ("name version")."""
+    rows = [l.split() for l in out.splitlines()]
+    return {r[-2]: r[-1] for r in (r[1:3] if r[0] == "richy" else r[:2] for r in rows if len(r) >= 2)}
+
+
+def _own_dependencies(info: str) -> set:
+    """The richy-* names in the "Depends On" lines of `pacman -Si`."""
+    names = set()
+    for line in info.splitlines():
+        if line.startswith("Depends On"):
+            names |= {re.split("[<>=]", w)[0] for w in line.partition(":")[2].split() if w.startswith("richy-")}
+    return names
+
+
+def update_richyos(run, show=None, dry_run=False) -> tuple:
+    """Update the installed richy-* packages from REPO_URL. Returns (result, what to tell the user); the result is
+    "current", "updated", "retry" (offline, or pacman is busy) or "refused" (pacman won't install it; trying again won't help).
+
+    The published database is read into a folder of our own. Refreshing pacman's real one (`pacman -Sy`) without upgrading
+    everything would make the next `pacman -S something` a partial upgrade, which Arch doesn't support. AUR packages in the
+    same repository are left for `richy-update system`: they are built against the libraries of that day's Arch."""
+    show = show or run
+    pacman = ["env", "LC_ALL=C", "pacman", "--config", str(WORK / "pacman.conf"), "--dbpath", str(WORK / "db")]
+    if dry_run:
+        run([*pacman, "-Syy"])
+        return "current", ""
+    try:
+        WORK.mkdir(parents=True, exist_ok=True)
+        lock = open(WORK / "lock", "w")
+    except OSError as e:
+        return "retry", f"can't write to {WORK} ({e.strerror}); run it with sudo"
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return "retry", "another RichyOS update is running"
+        for old in ("db", "pkgs"):
+            shutil.rmtree(WORK / old, ignore_errors=True)
+        (WORK / "db").mkdir()
+        (WORK / "pkgs").mkdir()
+        (WORK / "db/local").symlink_to(PACMAN_DB / "local")
+        (WORK / "pacman.conf").write_text(
+            f"[options]\nArchitecture = auto\n\n[richy]\nSigLevel = Optional TrustAll\nServer = {REPO_URL}\n")
+        try:
+            return _update_richyos(run, show, pacman)
+        finally:
+            shutil.rmtree(WORK / "pkgs", ignore_errors=True)
+
+
+def _update_richyos(run, show, pacman) -> tuple:
+    if show([*pacman, "-Syy"])[0] != 0:
+        return "retry", f"can't read the published packages at {REPO_URL}"
+    published = _packages(run([*pacman, "-Sl", "richy"])[1])
+    installed = _packages(run(["pacman", "-Q"])[1])
+    todo = {n for n, v in installed.items()
+            if n.startswith("richy-") and n in published and vercmp_newer(v, published[n], run)}
+    if not todo:
+        return "current", ""
+    look = set(todo)
+    while look:         # a new version may need a RichyOS package that didn't exist when this machine was installed
+        rc, info = run([*pacman, "-Si", *sorted(f"richy/{n}" for n in look)])
+        if rc != 0:
+            return "retry", "can't read the details of the published packages"
+        look = {n for n in _own_dependencies(info) if n in published and n not in installed} - todo
+        todo |= look
+    names = sorted(todo)
+    # -dd: only our own packages are in this database; the real check of the dependencies is `pacman -U` below
+    rc, _ = show([*pacman, "--cachedir", str(WORK / "pkgs"), "-Swdd", "--noconfirm", *(f"richy/{n}" for n in names)])
+    files = sorted(str(f) for f in (WORK / "pkgs").iterdir() if ".pkg.tar" in f.name and not f.name.endswith((".sig", ".part")))
+    if rc != 0 or len(files) != len(names):
+        return "retry", "the download of the new RichyOS packages failed"
+    if (PACMAN_DB / "db.lck").exists():
+        return "retry", "pacman is busy with something else"
+    rc, _ = show(["systemd-inhibit", "--what=shutdown:sleep", "--who=RichyOS", "--why=RichyOS is being updated",
+                  "pacman", "-U", "--noconfirm", "--needed", *files])
+    if rc != 0:
+        return "refused", "The new RichyOS version doesn't install on this system yet. Run: sudo richy-update system"
+    return "updated", "RichyOS was updated (" + ", ".join(f"{n} {published[n]}" for n in names) + \
+        "). Log out and in again to use the new version."
+
+
+def notify_users(run, title: str, text: str) -> None:
+    """A desktop notification for everyone who is logged in (the timer's service runs as root, outside their sessions)."""
+    for bus in sorted(RUN_USER.glob("*/bus")):
+        try:
+            user = pwd.getpwuid(int(bus.parent.name))
+        except (KeyError, ValueError):
+            continue
+        if user.pw_uid >= 1000:
+            run(["runuser", "-u", user.pw_name, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}",
+                 "notify-send", "-a", "RichyOS", title, text])
+
+
+def auto(run, cfg: Config, show=None, dry_run=False) -> int:
     """Everything the timer does. Non-zero if anything failed, so systemd retries later."""
     bad = 0
+    if cfg.auto_richyos:
+        result, text = update_richyos(run, show, dry_run)
+        if text:
+            print(f"richy-update: {text}", flush=True)
+        if result in ("updated", "refused"):
+            notify_users(run, "RichyOS updated" if result == "updated" else "RichyOS update waiting", text)
+        bad |= result == "retry"        # "refused" waits for the next day: five minutes later the answer is the same
     if cfg.auto_flatpak:
         bad |= ensure_flathub(run) != 0
         failed: list = []
@@ -125,8 +238,10 @@ def installed_aur(run) -> dict:
     return {p[0]: p[1] for p in pairs if len(p) >= 2 and p[0] in wanted}
 
 
-def check_report(run, installed_aur_pkgs: dict, fetch, newer) -> dict:
-    return {"system": pending_system(run), "aur": aur_outdated(installed_aur_pkgs, fetch, newer)}
+def check_report(run, installed_aur_pkgs: dict, fetch, newer, skip_richyos=False) -> dict:
+    """skip_richyos: leave out the richy-* packages, because the timer updates those by itself."""
+    system = [l for l in pending_system(run) if not (skip_richyos and l.startswith("richy-"))]
+    return {"system": system, "aur": aur_outdated(installed_aur_pkgs, fetch, newer)}
 
 
 def summarize(report: dict) -> str:
@@ -158,7 +273,7 @@ class _DryRun:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="richy-update")
-    ap.add_argument("action", choices=["auto", "apps", "system", "check", "aur"])
+    ap.add_argument("action", choices=["auto", "richyos", "apps", "system", "check", "aur"])
     ap.add_argument("--dry-run", action="store_true", help="print the commands as JSON instead of running them")
     ap.add_argument("--notify", action="store_true", help="with 'check': show a desktop notification")
     args = ap.parse_args(argv)
@@ -166,9 +281,13 @@ def main(argv=None) -> int:
     cfg = load_config(os.environ.get("RICHY_UPDATE_CONF", "/etc/richy/update.conf"))
     rc = 0
     if args.action == "auto":
-        rc = auto(run, cfg)
+        rc = auto(run, cfg, None if args.dry_run else interactive_run, args.dry_run)
+    elif args.action == "richyos":
+        result, text = update_richyos(run, None if args.dry_run else interactive_run, args.dry_run)
+        print(text or "RichyOS is up to date.")
+        rc = 1 if result in ("retry", "refused") else 0
     elif args.action == "apps":
-        rc = auto(run, Config(auto_flatpak=True, auto_system=False))
+        rc = auto(run, Config(auto_flatpak=True, auto_system=False, auto_richyos=False))
     elif args.action == "system":
         rc, _ = (run if args.dry_run else interactive_run)(["pacman", "-Syu"])
     elif args.action == "aur":
@@ -183,7 +302,7 @@ def main(argv=None) -> int:
             # by name: `-Sua` skips packages that a sync database (our [richy] repo) also has
             rc, _ = (run if args.dry_run else interactive_run)([helper or "paru", "-S", "--aur", "--needed", *names])
     elif args.action == "check":
-        report = check_report(run, installed_aur(run), fetch_aur_versions, vercmp_newer)
+        report = check_report(run, installed_aur(run), fetch_aur_versions, vercmp_newer, skip_richyos=cfg.auto_richyos)
         text = summarize(report)
         print(text or "Everything is up to date.")
         if text and args.notify and not args.dry_run:
