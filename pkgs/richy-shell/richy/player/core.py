@@ -128,6 +128,7 @@ class Player:
         self._cb = (L.ENV_CB(self._on_env), L.VIDEO_CB(self._on_video), L.AUDIO_CB(self._on_audio),
                     L.AUDIO_BATCH_CB(self._on_audio_batch), L.POLL_CB(self._on_poll),
                     L.INPUT_CB(self.inputs.state))      # kept alive for the core's lifetime
+        self._log_cb = L.LOG_CB(self._on_log)
         self.error = None
         self._hw_cbs = None
         self.achievements = achievements        # richy.achievements.PlayerHook or None
@@ -145,6 +146,11 @@ class Player:
             self.error = e
             return False
 
+    def _on_log(self, level, text):
+        # only the unfilled format string: ctypes can't read C's variable arguments
+        if level >= L.LOG_WARN and text:
+            print("core:", text.decode(errors="replace").rstrip(), file=sys.stderr, flush=True)
+
     def _env(self, cmd, data):
         if cmd == L.ENV_SET_PIXEL_FORMAT:
             fmt = C.c_int.from_address(data).value
@@ -159,6 +165,9 @@ class Player:
         if cmd == L.ENV_GET_SAVE_DIRECTORY:
             self.save_dir.mkdir(parents=True, exist_ok=True)
             C.c_void_p.from_address(data).value = self._cstr("save", self.save_dir)
+            return True
+        if cmd == L.ENV_GET_LOG_INTERFACE:              # some cores (N64) call it without checking that they got one
+            C.c_void_p.from_address(data).value = C.cast(self._log_cb, C.c_void_p).value
             return True
         if cmd == L.ENV_GET_LIBRETRO_PATH:
             C.c_void_p.from_address(data).value = self._cstr("core", self.core_path)

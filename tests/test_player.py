@@ -1,8 +1,14 @@
+import os
 import struct
+import subprocess
+import sys
 import zipfile
+from pathlib import Path
 import pytest
 from richy.player.core import Player
 from richy.player.main import main
+
+SHELL = Path(__file__).parent.parent / "pkgs/richy-shell"
 
 
 def make(tmp_path, fakecore, data=b"H", name="a.fake", **kw):
@@ -25,6 +31,18 @@ def test_runs_n_frames(tmp_path, fakecore):
     assert p.last_size == (64, 48)
     r, g, b = px(p)
     assert (r, g, b) == (29 * 4, ord("H"), 0x70)   # b: core option default "7" * 16
+
+
+def test_a_core_that_logs_without_asking_does_not_crash(tmp_path, fakecore):
+    """The N64 core calls the log function unconditionally: without one it jumps to address zero."""
+    rom = tmp_path / "a.fake"
+    rom.write_bytes(b"H")
+    env = {**os.environ, "FAKECORE_LOG": "1", "PYTHONPATH": str(SHELL), "HOME": str(tmp_path)}
+    r = subprocess.run([sys.executable, "-m", "richy.player.main", "--core", fakecore, "--system", "n64",
+                        "--headless", "--frames", "3", str(rom)], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "something is wrong" in r.stderr              # errors help when a game won't start
+    assert "loading" not in r.stderr                     # chatter does not
 
 
 def test_input_a_button_reaches_core(tmp_path, fakecore):

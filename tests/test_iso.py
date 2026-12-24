@@ -110,6 +110,7 @@ def test_sddm_autologin_and_global_pad_mouse_service(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
     sddm = (p / "airootfs/etc/sddm.conf.d/richy.conf").read_text()
     assert "User=richy" in sddm and "Session=richy-desktop.desktop" in sddm and "CursorTheme=macOS" in sddm
+    assert "Current=breeze" in sddm
     pm = p / "airootfs/etc/systemd/user/graphical-session.target.wants/richy-padmouse.service"
     assert os.readlink(pm) == "/usr/lib/systemd/user/richy-padmouse.service"
     assert (p / "airootfs/etc/hostname").read_text().strip() == "richyos"
@@ -151,7 +152,9 @@ def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
                          "Server = file:///opt/richy-repo\n")
     assert "releases/download" not in (tmp_path / "conf-during-install").read_text()
     assert "pacman -Sy --noconfirm --needed richy-desktop richy-hardware richy-apps" in log.read_text()
-    assert "Session=richy-desktop.desktop" in (target / "etc/sddm.conf.d/richy.conf").read_text()
+    sddm = (target / "etc/sddm.conf.d/richy.conf").read_text()
+    assert "Session=richy-desktop.desktop" in sddm
+    assert "Current=breeze" in sddm                   # SDDM's built-in screen has a fixed 24-hour clock
 
 
 def test_finish_install_refuses_a_target_that_is_not_an_installed_system(tmp_path):
@@ -218,6 +221,7 @@ def arch_tools(tmp_path, fake_releng):
                    'echo "$PKGDEST/$name-debug-1.pkg.tar.zst"; else cat >/dev/null; touch "$PKGDEST/$name-1.pkg.tar.zst" '
                    '"$PKGDEST/$name-debug-1.pkg.tar.zst"; echo "makepkg $name" >> "$LOG"; fi',
         "pacman": 'echo "pacman $*" >> "$LOG"',
+        "gpg": '[ "$1" = --list-keys ] && exit 2; echo "gpg $*" >> "$LOG"',
         "repo-add": 'touch "$1"; echo repo-add >> "$LOG"',
         "sudo": 'echo sudo >> "$LOG"; FAKE_UID=0 exec "$@"',
         "mkarchiso": 'work="$3"; [ -e "$work" ] && echo "stale work" >> "$LOG"; mkdir -p "$work"; echo mkarchiso >> "$LOG"',
@@ -231,7 +235,7 @@ def arch_tools(tmp_path, fake_releng):
 
     def run(step, **extra):
         log.write_text("")
-        r = subprocess.run(["bash", str(src / "build.sh"), step], capture_output=True, text=True, env={**env, **extra},
+        r = subprocess.run(["bash", str(src / "build.sh"), *step.split()], capture_output=True, text=True, env={**env, **extra},
                            stdin=subprocess.DEVNULL)
         return r, log.read_text().splitlines()
     run.build = tmp_path / "out"
@@ -252,6 +256,41 @@ def test_an_aur_package_that_others_need_is_installed_right_after_it_is_built(ar
     assert r.returncode == 0, r.stderr
     assert log[:5] == ["makepkg ours", "makepkg first", "sudo",
                        f"pacman -U --noconfirm --needed {arch_tools.build}/repo/first-1.pkg.tar.zst", "makepkg second"]
+
+
+def test_the_package_steps_can_run_apart(arch_tools):
+    assert arch_tools("own")[1] == ["makepkg ours"]
+    r, log = arch_tools("aur third")
+    assert r.returncode == 0 and log == ["makepkg third"], r.stderr
+    r, log = arch_tools("aur second first")          # the list decides the order: second needs first
+    assert [l for l in log if l.startswith("makepkg")] == ["makepkg first", "makepkg second"]
+    r, log = arch_tools("aur secon")
+    assert r.returncode != 0 and "secon is not in" in r.stderr and not log
+
+
+def test_an_aur_recipe_gets_the_signing_keys_it_names(arch_tools):
+    (arch_tools.build.parent / "src/iso/aur-packages.txt").write_text("signed\n")
+    recipe = arch_tools.build / "aur/signed"
+    recipe.mkdir(parents=True)
+    key = "A" * 40
+    (recipe / ".SRCINFO").write_text(f"pkgbase = signed\n\tvalidpgpkeys = {key}\n")
+    r, log = arch_tools("aur")
+    assert r.returncode == 0, r.stderr
+    assert log == [f"gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys {key}", "makepkg signed"]
+
+
+def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):
+    r, _ = arch_tools("repo")
+    assert r.returncode == 0, r.stderr
+    assert sorted(f.name for f in (arch_tools.build / "repo").glob("*.pkg.tar.zst")) == [
+        "first-1.pkg.tar.zst", "ours-1.pkg.tar.zst", "second-1.pkg.tar.zst", "third-1.pkg.tar.zst"]
+
+
+def test_package_files_get_names_that_a_github_release_keeps(arch_tools):
+    (arch_tools.build / "repo").mkdir(parents=True)
+    (arch_tools.build / "repo/thing++-2:1.0-1-any.pkg.tar.zst").write_text("x")
+    assert arch_tools("index")[0].returncode == 0
+    assert [f.name for f in (arch_tools.build / "repo").glob("*.pkg.tar.zst")] == ["thing++-2.1.0-1-any.pkg.tar.zst"]
 
 
 def test_building_the_image_again_starts_afresh(arch_tools):

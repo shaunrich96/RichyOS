@@ -8,7 +8,8 @@ arch=(any)
 url='https://example.invalid/richy-os'
 license=('GPL-3.0-or-later')
 depends=(richy-shell plasma-desktop plasma-workspace kwin sddm gamescope steam qt6-tools
-         pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager plasma-nm bluez
+         pipewire pipewire-pulse pipewire-alsa wireplumber rtkit networkmanager plasma-nm bluez
+         plasma-pa bluedevil powerdevil kscreen
          whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor ttf-orbitron ttf-exo-2
          xdg-desktop-portal-kde noto-fonts
          konsole dolphin kate spectacle firefox kdotool
@@ -32,5 +33,6 @@ package() {
   install -Dm644 "$src/data/RichyNeon.colors" "$pkgdir/usr/share/color-schemes/RichyNeon.colors"
   install -Dm644 "$src/data/90-richy-cursor.conf" "$pkgdir/usr/lib/environment.d/90-richy-cursor.conf"
   install -Dm644 "$src/data/icons-default-index.theme" "$pkgdir/etc/skel/.icons/default/index.theme"   # not /usr/share/icons/default: that is default-cursors' file
+  install -Dm644 "$src/data/sddm-theme.conf" "$pkgdir/usr/share/sddm/themes/breeze/theme.conf.user"
   install -Dm644 "$src/data/kcminputrc" "$pkgdir/etc/skel/.config/kcminputrc"
 }

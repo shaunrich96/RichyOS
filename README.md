@@ -5,8 +5,8 @@ dock (`richy-xmb`), a Spotlight-style search (`richy-search`), Windows `.exe` su
 Waydroid, and a built-in emulator player (`richy-player`, our own libretro frontend; **no RetroArch**) plus the standalone
 emulators for the consoles a libretro core can't cover well. Everything can be driven by a game controller.
 
-**This repository is the build recipe, not a ready ISO.** It was written and unit-tested on a machine without Arch, root,
-a GPU or a controller, so it was never booted. Read [Untested here](#untested-here) before you trust any part of it.
+**This repository is the build recipe.** GitHub builds the ISO from it on every push (Actions, "Build RichyOS", artifact
+`richyos-iso`), starts it in a virtual machine, opens a game for most systems and installs it to a virtual disk. It has not run on real hardware yet. Read [Untested here](#untested-here) before you trust any part of it.
 
 ## What you get
 
@@ -44,7 +44,8 @@ A line `name install` in `iso/aur-packages.txt` also installs that package on th
 ## Install it
 
 1. Boot the ISO (you are auto-logged-in as `richy`, no password, in the RichyOS desktop).
-2. Run `sudo archinstall`, choose a **minimal** profile, set up disk/user/network, and **don't reboot**.
+2. Run `sudo archinstall`, choose a **minimal** profile, set up disk and user, choose
+   **NetworkManager** as the network, and leave the installer **without rebooting**.
 3. Run `sudo richy-finish-install /mnt`. It copies the RichyOS repo into the new system and installs
    `richy-desktop`, `richy-hardware` and `richy-apps` there.
 4. Reboot, pick the "RichyOS Desktop" session if SDDM asks. The first boot with internet installs the Flatpak apps.
@@ -95,9 +96,8 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
 - **BIOS** (not included, bring your own): PS1 → `~/Games/BIOS/scph*.bin`; PS2 → a BIOS image in `~/Games/BIOS/ps2/`;
   original Xbox → the MCPX boot ROM, flash BIOS and a hard-disk image in `~/Games/BIOS/xbox/`. GameCube/Wii need none.
 - **Nintendo DS**: `.nds` through the standalone **melonDS**, started fullscreen with `melonDS -f <rom>` (`-f` exists since melonDS 0.9.5:
-  https://melonds.kuribo64.net/comments.php?id=174). It is an optional dependency of `richy-shell` and lives in the **AUR**
-  (`melonds`, or `melonds-git`), not in the official repos, so install it yourself. melonDS needs BIOS and firmware files dumped from
-  a real console: set them up once in its settings.
+  https://melonds.kuribo64.net/comments.php?id=174). It comes from the **AUR**
+  (`melonds`) and is built into RichyOS. melonDS has its own replacement for the console's BIOS, so most games need no extra files.
 - **PSP**: `.iso`/`.cso`; a `.pbp` counts as PS1 unless it sits in a `psp/` folder.
 - **GameCube / Wii**: `.iso .gcm .gcz .ciso .tgc .rvz .wbfs .wia .wad` through Dolphin. **Xbox 360 is not supported** (no usable emulator).
 - **Vita**: install the game once in Vita3K (`.vpk`/`.zip`/`.pkg` open its installer, firmware needed); it then shows in the XMB.
@@ -222,8 +222,8 @@ count, so it needs a full clone, not a shallow one).
 
 ## Packages that are not in the official repos
 
-AUR: `pcsx2` (and its `rapidyaml`), `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
-`ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`; `melonds` (or `melonds-git`) for Nintendo DS; the official `extra` repo only has the `libretro-melonds` core, which this build does not use.
+AUR: `pcsx2` (and its `rapidyaml`), `melonds`, `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
+`ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`.
 Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-apps`, `richy-metadata`, `richy-plymouth`, `richy-rcheevos` (vendored RetroAchievements `rcheevos`, MIT, in `third_party/`).
 
 ## Tested here
@@ -242,16 +242,21 @@ packaging (`package()` of each PKGBUILD run against the tree), shellcheck on eve
 against a **made-up releng tree** (not archiso's real profile: its real file set was not available here, so the live user's
 groups are also set through `sysusers.d`).
 
+**In a virtual machine, on every push** (`.github/scripts/boot-iso.py`): the packages and the ISO are built on Arch, the ISO boots to
+the desktop with the dock, Search, network and controller-mouse service running, and free homebrew programs are opened full screen for
+NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive, N64, PSP and Nintendo DS, plus a GameCube program in Dolphin and a small
+Windows program through Proton. PS1, PS2 and Xbox are only checked for the message that asks for your own BIOS. The full-screen XMB is
+used to open a game with the keyboard. The ISO is also installed to an empty virtual disk (`archinstall`, then `richy-finish-install`),
+started from it and signed in to. This has software graphics, no controller, and nobody listening to the sound.
+
 ## Untested here
 
-Everything below needs a real Arch machine and hardware, and none of it has run:
+Everything below needs real hardware, your own files or an account, and none of it has run:
 
-- Booting the ISO; `mkarchiso`; the live user's `sudo` and groups at boot (`sysusers.d` plus the group file edit); `makepkg` of any package; the AUR packages building; the image's `pacman.conf` ordering.
-- `customize_airootfs.sh` is gone upstream, so users/services/home are done with files and symlinks.
-- Real libretro cores driven by our player, including OpenGL for N64/PS1-HW.
-- Command lines for PCSX2, PPSSPP, Vita3K (flags from forum reports), Dolphin and xemu; the xemu firmware autoconfiguration.
-- **Nintendo DS**: that `melonDS -f <rom>` really starts the game fullscreen on your version (the flag is documented, the
-  command was never run), and its BIOS/firmware setup.
+- Commercial games on any system, and PS1, PS2, PS Vita and Xbox games at all; real GameCube and Wii disc images; the xemu firmware
+  autoconfiguration; speed on a real graphics chip.
+- **N64**: homebrew with its own boot code (most of what libdragon makes today) does not run; the emulator core doesn't support it.
+- **Nintendo DS**: controllers have to be mapped once in melonDS's own settings.
 - **Cover art**: any real lookup (the services' APIs, your keys, their rate limits and terms) and the exact requests sent to
   IGDB, TheGamesDB, SteamGridDB and MobyGames; the IGDB platform numbers (N64, Wii, PS1, PS2, Xbox, Vita) match a published list
   (https://gist.github.com/ahmed-abdelazim/b533b443388baaafab3fc377e71e0109) but were not tried against IGDB; the
@@ -263,7 +268,7 @@ Everything below needs a real Arch machine and hardware, and none of it has run:
   `richy-finish-install`; users created later get them from `/etc/skel`), `kdotool`, notification look.
 - RichyOS updates from the real GitHub release, with Arch's current `pacman`, and the notification afterwards.
 - Flatpak installs (the application ids are from memory), the update timer, Heroic, Discord voice and screen share, Chiaki.
-- Waydroid and the whole Android layer; Steam/Proton launching.
+- Waydroid and the whole Android layer; Steam games; larger Windows games.
 - **Discord Rich Presence against the real Discord**, and **RetroAchievements against the real server** (only fakes were used);
   PS1 and N64 achievement memory maps use `rcheevos`' default regions, which the cores' memory exposure wasn't checked against.
 - Controller hardware: the pad-mouse through `/dev/uinput`, the 8BitDo 2C in either mode, PlayStation pads. The on-screen keyboard

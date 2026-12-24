@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # RichyOS image builder.
 #   ./build.sh repo      build our packages (+ the AUR ones in iso/aur-packages.txt) into build/repo   (non-root, needs makepkg + sudo)
+#                        its three steps can be run apart: own (our packages), aur [name...], index (the pacman database)
 #   ./build.sh profile   assemble the archiso profile in build/profile                                (no root needed)
 #   ./build.sh iso       run mkarchiso on that profile -> out/*.iso                                   (root)
 #   ./build.sh all       repo + profile + iso                                                         (non-root, asks sudo for the iso step)
@@ -23,6 +24,16 @@ install_built() {  # install_built <package dir> : makepkg -s only finds depende
   sudo pacman -U --noconfirm --needed "${files[@]}"
 }
 
+import_keys() {  # import_keys <package dir> : makepkg checks a source's signature against the exact keys its recipe names, but
+                 # never fetches them. Only those keys are fetched, by their full fingerprint.
+  local key
+  while read -r key; do
+    gpg --list-keys "$key" >/dev/null 2>&1 && continue
+    if [ -f "$1/keys/pgp/$key.asc" ]; then gpg --import "$1/keys/pgp/$key.asc"; continue; fi
+    gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys "$key" || gpg --keyserver hkps://keys.openpgp.org --recv-keys "$key"
+  done < <(sed -nE 's/^[[:space:]]*validpgpkeys = ([0-9A-F]{40})$/\1/p' "$1/.SRCINFO" 2>/dev/null)
+}
+
 set_pkgrel() {  # the PKGBUILDs in pkgs/ read RICHY_PKGREL: machines only update when a version goes up, and the commit count always does
   if [ -n "${RICHY_PKGREL:-}" ]; then export RICHY_PKGREL; return; fi
   [ -e "$here/.git" ] || return 0      # a plain copy of the sources: the PKGBUILDs fall back to 1
@@ -33,23 +44,60 @@ set_pkgrel() {  # the PKGBUILDs in pkgs/ read RICHY_PKGREL: machines only update
   export RICHY_PKGREL
 }
 
-cmd_repo() {
+need_makepkg() {
   command -v makepkg >/dev/null || die "makepkg not found (run this on Arch Linux)"
-  [ "$(id -u)" -ne 0 ] || die "run 'repo' as a normal user, not root"
-  set_pkgrel
+  [ "$(id -u)" -ne 0 ] || die "run '$1' as a normal user, not root"
   mkdir -p "$build/repo" "$build/aur"
-  rm -f "$build"/repo/richy.db* "$build"/repo/richy.files*
+}
+
+cmd_own() {
+  need_makepkg "${1:-own}"
+  set_pkgrel
   for d in "$here"/pkgs/*/; do
     ( cd "$d" && PKGDEST="$build/repo" makepkg -dfc --noconfirm )
+  done
+}
+
+cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or only the ones named, in the list's order
+  need_makepkg aur
+  local want=" $* " name how
+  for name in "$@"; do
+    grep -qE "^$name([[:space:]]|\$)" "$here/iso/aur-packages.txt" || die "$name is not in iso/aur-packages.txt"
   done
   # The list is read on descriptor 3, so nothing makepkg starts can swallow the rest of it from standard input.
   while read -r name how <&3; do
     case "$name" in ''|'#'*) continue ;; esac
+    if [ $# -gt 0 ] && [[ "$want" != *" $name "* ]]; then continue; fi
     [ -d "$build/aur/$name" ] || git clone "https://aur.archlinux.org/$name.git" "$build/aur/$name"
+    import_keys "$build/aur/$name"
     ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
     if [ "$how" = install ]; then install_built "$build/aur/$name"; fi
   done 3< "$here/iso/aur-packages.txt"
+  tidy_repo
+}
+
+tidy_repo() {  # drop debug symbols, which would only make the image bigger, and use file names that GitHub keeps as they are:
+               # the ":" of a version epoch would be changed on upload, and pacman would then ask for a file that isn't there
+  local f name
+  rm -f "$build"/repo/*-debug-*.pkg.tar.*
+  for f in "$build"/repo/*.pkg.tar.*; do
+    [ -f "$f" ] || continue
+    name="$(basename "$f")"
+    if [ "$name" != "${name//[^A-Za-z0-9._+-]/.}" ]; then mv -f "$f" "$build/repo/${name//[^A-Za-z0-9._+-]/.}"; fi
+  done
+}
+
+cmd_index() {  # the pacman database of build/repo
+  command -v repo-add >/dev/null || die "repo-add not found (run this on Arch Linux)"
+  rm -f "$build"/repo/richy.db* "$build"/repo/richy.files*
+  tidy_repo
   repo-add "$build/repo/richy.db.tar.zst" "$build"/repo/*.pkg.tar.zst
+}
+
+cmd_repo() {
+  cmd_own repo
+  cmd_aur
+  cmd_index
 }
 
 enable_unit() {   # enable_unit <unit> <wants-dir under etc/systemd/system>
@@ -88,7 +136,9 @@ cmd_profile() {
     -e 's/^iso_publisher=.*/iso_publisher="RichyOS"/' \
     -e 's/^iso_application=.*/iso_application="RichyOS Live\/Install"/' \
     "$profile/profiledef.sh"
+  # zstd instead of xz: packs in a fraction of the time and reads much faster from a USB stick, for a slightly bigger image
   cat >> "$profile/profiledef.sh" <<'PERMS'
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')
 file_permissions+=(
   ["/usr/local/bin/richy-finish-install"]="0:0:755"
   ["/etc/sudoers.d"]="0:0:750"
@@ -135,6 +185,7 @@ User=richy
 Session=richy-desktop.desktop
 
 [Theme]
+Current=breeze
 CursorTheme=macOS
 Font=Exo 2,10
 CONF
@@ -182,10 +233,13 @@ cmd_iso() {
 
 case "${1:-}" in
   repo) cmd_repo ;;
+  own) cmd_own ;;
+  aur) shift; cmd_aur "$@" ;;
+  index) cmd_index ;;
   profile) cmd_profile ;;
   iso) cmd_iso ;;
   all)   # makepkg refuses root and mkarchiso needs it, so only the last step goes through sudo
     cmd_repo
     sudo env RICHY_BUILD_DIR="$build" RICHY_RELENG_DIR="$releng" bash "$here/build.sh" iso ;;
-  *) sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

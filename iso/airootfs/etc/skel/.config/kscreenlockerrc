@@ -1,0 +1,4 @@
+# Live image only: its user has no password, so a lock screen would only get in the way.
+[Daemon]
+Autolock=false
+LockOnResume=false

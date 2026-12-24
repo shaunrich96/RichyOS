@@ -567,3 +567,25 @@ def test_a_broken_chd_or_no_chdman_just_means_no_trophies(rcheevos_lib, tmp_path
     assert _hash_sent_for(rcheevos_lib, bad) == []
     monkeypatch.setenv("PATH", str(tmp_path))
     assert _hash_sent_for(rcheevos_lib, bad) == []
+
+
+def test_two_players_saving_unlocks_at_once_never_leave_a_broken_file(tmp_path):
+    """A player that is still shutting down and the next one used to share one temporary file, so the second could publish
+    an empty file for a moment, or fail to save at all."""
+    path, errors = tmp_path / "pending.json", []
+    ra._write_private(path, {"pending": []})
+
+    def save(n):
+        try:
+            for i in range(300):
+                ra._write_private(path, {"pending": [n] * 50})
+        except Exception as e:
+            errors.append(e)
+    threads = [threading.Thread(target=save, args=(n,)) for n in range(2)]
+    for t in threads:
+        t.start()
+    while any(t.is_alive() for t in threads):
+        json.loads(path.read_text())
+    assert not errors
+    assert [f.name for f in tmp_path.iterdir()] == ["pending.json"]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

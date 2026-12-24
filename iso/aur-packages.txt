@@ -11,6 +11,7 @@ proton-ge-custom-bin
 kdotool
 rapidyaml install
 pcsx2
+melonds
 vita3k-bin
 game-devices-udev
 simpmusic-bin

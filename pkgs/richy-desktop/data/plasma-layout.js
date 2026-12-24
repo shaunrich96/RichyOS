@@ -4,6 +4,15 @@ for (var i = 0; i < existing.length; i++) {
     existing[i].remove();
 }
 
+// 12-hour time and a date like 25/12/2026, whatever the system language would do
+function setClock(clock) {
+    clock.currentConfigGroup = ["Appearance"];
+    clock.writeConfig("showDate", "true");
+    clock.writeConfig("use24hFormat", "0");
+    clock.writeConfig("dateFormat", "custom");
+    clock.writeConfig("customDateFormat", "dd/MM/yyyy");
+}
+
 var bar = new Panel();
 bar.location = "top";
 bar.height = 28;
@@ -16,11 +25,9 @@ menu.writeConfig("icon", "richy-logo");
 bar.addWidget("org.kde.plasma.appmenu");
 bar.addWidget("org.kde.plasma.panelspacer");
 bar.addWidget("org.kde.plasma.systemtray");
-bar.addWidget("org.kde.plasma.digitalclock");
+setClock(bar.addWidget("org.kde.plasma.digitalclock"));
 
 var desks = desktops();
 for (var d = 0; d < desks.length; d++) {
-    var clock = desks[d].addWidget("org.kde.plasma.digitalclock", 80, 80, 360, 200);
-    clock.currentConfigGroup = ["Appearance"];
-    clock.writeConfig("showDate", "true");
+    setClock(desks[d].addWidget("org.kde.plasma.digitalclock", 80, 80, 360, 200));
 }
