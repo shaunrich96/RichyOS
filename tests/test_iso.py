@@ -226,7 +226,7 @@ def arch_tools(tmp_path, fake_releng):
 
     def run(step, **extra):
         log.write_text("")
-        r = subprocess.run(["bash", str(src / "build.sh"), step], capture_output=True, text=True, env={**env, **extra},
+        r = subprocess.run(["bash", str(src / "build.sh"), *step.split()], capture_output=True, text=True, env={**env, **extra},
                            stdin=subprocess.DEVNULL)
         return r, log.read_text().splitlines()
     run.build = tmp_path / "out"
@@ -247,6 +247,23 @@ def test_an_aur_package_that_others_need_is_installed_right_after_it_is_built(ar
     assert r.returncode == 0, r.stderr
     assert log[:5] == ["makepkg ours", "makepkg first", "sudo",
                        f"pacman -U --noconfirm --needed {arch_tools.build}/repo/first-1.pkg.tar.zst", "makepkg second"]
+
+
+def test_the_package_steps_can_run_apart(arch_tools):
+    assert arch_tools("own")[1] == ["makepkg ours"]
+    r, log = arch_tools("aur third")
+    assert r.returncode == 0 and log == ["makepkg third"], r.stderr
+    r, log = arch_tools("aur second first")          # the list decides the order: second needs first
+    assert [l for l in log if l.startswith("makepkg")] == ["makepkg first", "makepkg second"]
+    r, log = arch_tools("aur secon")
+    assert r.returncode != 0 and "secon is not in" in r.stderr and not log
+
+
+def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):
+    r, _ = arch_tools("repo")
+    assert r.returncode == 0, r.stderr
+    assert sorted(f.name for f in (arch_tools.build / "repo").glob("*.pkg.tar.zst")) == [
+        "first-1.pkg.tar.zst", "ours-1.pkg.tar.zst", "second-1.pkg.tar.zst", "third-1.pkg.tar.zst"]
 
 
 def test_building_the_image_again_starts_afresh(arch_tools):

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # RichyOS image builder.
 #   ./build.sh repo      build our packages (+ the AUR ones in iso/aur-packages.txt) into build/repo   (non-root, needs makepkg + sudo)
+#                        its three steps can be run apart: own (our packages), aur [name...], index (the pacman database)
 #   ./build.sh profile   assemble the archiso profile in build/profile                                (no root needed)
 #   ./build.sh iso       run mkarchiso on that profile -> out/*.iso                                   (root)
 #   ./build.sh all       repo + profile + iso                                                         (non-root, asks sudo for the iso step)
@@ -23,22 +24,45 @@ install_built() {  # install_built <package dir> : makepkg -s only finds depende
   sudo pacman -U --noconfirm --needed "${files[@]}"
 }
 
-cmd_repo() {
+need_makepkg() {
   command -v makepkg >/dev/null || die "makepkg not found (run this on Arch Linux)"
-  [ "$(id -u)" -ne 0 ] || die "run 'repo' as a normal user, not root"
+  [ "$(id -u)" -ne 0 ] || die "run '$1' as a normal user, not root"
   mkdir -p "$build/repo" "$build/aur"
-  rm -f "$build"/repo/richy.db* "$build"/repo/richy.files*
+}
+
+cmd_own() {
+  need_makepkg "${1:-own}"
   for d in "$here"/pkgs/*/; do
     ( cd "$d" && PKGDEST="$build/repo" makepkg -dfc --noconfirm )
+  done
+}
+
+cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or only the ones named, in the list's order
+  need_makepkg aur
+  local want=" $* " name how
+  for name in "$@"; do
+    grep -qE "^$name([[:space:]]|\$)" "$here/iso/aur-packages.txt" || die "$name is not in iso/aur-packages.txt"
   done
   # The list is read on descriptor 3, so nothing makepkg starts can swallow the rest of it from standard input.
   while read -r name how <&3; do
     case "$name" in ''|'#'*) continue ;; esac
+    if [ $# -gt 0 ] && [[ "$want" != *" $name "* ]]; then continue; fi
     [ -d "$build/aur/$name" ] || git clone "https://aur.archlinux.org/$name.git" "$build/aur/$name"
     ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
     if [ "$how" = install ]; then install_built "$build/aur/$name"; fi
   done 3< "$here/iso/aur-packages.txt"
+}
+
+cmd_index() {  # the pacman database of build/repo; debug symbols are left out, they would only make the image bigger
+  command -v repo-add >/dev/null || die "repo-add not found (run this on Arch Linux)"
+  rm -f "$build"/repo/richy.db* "$build"/repo/richy.files* "$build"/repo/*-debug-*.pkg.tar.*
   repo-add "$build/repo/richy.db.tar.zst" "$build"/repo/*.pkg.tar.zst
+}
+
+cmd_repo() {
+  cmd_own repo
+  cmd_aur
+  cmd_index
 }
 
 enable_unit() {   # enable_unit <unit> <wants-dir under etc/systemd/system>
@@ -171,10 +195,13 @@ cmd_iso() {
 
 case "${1:-}" in
   repo) cmd_repo ;;
+  own) cmd_own ;;
+  aur) shift; cmd_aur "$@" ;;
+  index) cmd_index ;;
   profile) cmd_profile ;;
   iso) cmd_iso ;;
   all)   # makepkg refuses root and mkarchiso needs it, so only the last step goes through sudo
     cmd_repo
     sudo env RICHY_BUILD_DIR="$build" RICHY_RELENG_DIR="$releng" bash "$here/build.sh" iso ;;
-  *) sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

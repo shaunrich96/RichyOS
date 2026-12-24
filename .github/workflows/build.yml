@@ -1,0 +1,94 @@
+# Builds every RichyOS package on Arch Linux, then the ISO.
+name: Build RichyOS
+
+on:
+  push:
+    branches: [RichyOS_Ver.Claw]
+  pull_request:
+    branches: [RichyOS_Ver.Claw]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A minute-long check of every package name, before anything slow starts.
+  names:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    outputs:
+      aur: ${{ steps.list.outputs.aur }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git jq
+      - uses: actions/checkout@v4
+      - name: Every dependency exists in the Arch repositories, the AUR list or this repository
+        run: .github/scripts/check-names.sh
+      - name: List the AUR builds
+        id: list
+        # A package marked "install" is built in the same job as the package after it, which needs it.
+        run: |
+          awk '!/^[[:space:]]*(#|$)/ { group = group (group ? " " : "") $1; if ($2 != "install") { print group; group = "" } }' \
+            iso/aur-packages.txt | jq -Rnc '"aur=" + ([inputs] | tojson)' -r >> "$GITHUB_OUTPUT"
+
+  own:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v4
+      - run: .github/scripts/as-builder.sh ./build.sh own
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-own
+          path: build/repo/*.pkg.tar.zst
+          compression-level: 0
+          retention-days: 5
+
+  aur:
+    needs: names
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        packages: ${{ fromJson(needs.names.outputs.aur) }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v4
+      - name: Find the AUR versions
+        id: key
+        # The week is part of the key so that nothing stays linked against libraries Arch has since replaced.
+        run: |
+          revisions=""
+          for p in ${{ matrix.packages }}; do
+            rev="$(git ls-remote "https://aur.archlinux.org/$p.git" HEAD | cut -c1-12)"
+            [ -n "$rev" ] || { echo "::error::$p is not in the AUR"; exit 1; }
+            revisions+="-$p-$rev"
+          done
+          echo "key=aur$revisions-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "name=pkg-$(echo ${{ matrix.packages }} | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: build/repo
+          key: ${{ steps.key.outputs.key }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          .github/scripts/as-builder.sh ./build.sh aur ${{ matrix.packages }}
+          rm -f build/repo/*-debug-*.pkg.tar.*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.key.outputs.name }}
+          path: build/repo/*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
