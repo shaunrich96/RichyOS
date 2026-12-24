@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # richy-plymouth-enable: turn the RichyOS boot splash on.
-# Adds the plymouth hook to /etc/mkinitcpio.conf (right after udev or systemd), then makes richyos the Plymouth theme and
-# rebuilds the initramfs. Run it as root:  sudo richy-plymouth-enable
+# Adds the plymouth hook to the HOOKS line mkinitcpio will use (right after udev or systemd), then makes richyos the
+# Plymouth theme and rebuilds the initramfs. That line is in /etc/mkinitcpio.conf, unless a drop-in in
+# /etc/mkinitcpio.conf.d/*.conf sets HOOKS too: drop-ins are read after the main file and win, so the last file that sets
+# HOOKS is the one edited. Run it as root:  sudo richy-plymouth-enable
 # It never touches your bootloader; the kernel parameter is yours to add (see the note it prints).
-#   RICHY_MKINITCPIO_CONF   use this file instead of /etc/mkinitcpio.conf
-#   RICHY_PLYMOUTH_DRYRUN=1 only edit the file; skip plymouth-set-default-theme and the initramfs rebuild
+#   RICHY_MKINITCPIO_CONF     use this file instead of /etc/mkinitcpio.conf (as mkinitcpio -c does, no drop-ins are read then)
+#   RICHY_MKINITCPIO_DROPINS  the drop-in folder to read (default /etc/mkinitcpio.conf.d, or none with RICHY_MKINITCPIO_CONF)
+#   RICHY_PLYMOUTH_DRYRUN=1   only edit the file; skip plymouth-set-default-theme and the initramfs rebuild
 set -euo pipefail
 
 conf="${RICHY_MKINITCPIO_CONF:-/etc/mkinitcpio.conf}"
+if [ -n "${RICHY_MKINITCPIO_CONF:-}" ]; then
+    dropins="${RICHY_MKINITCPIO_DROPINS:-}"
+else
+    dropins="${RICHY_MKINITCPIO_DROPINS:-/etc/mkinitcpio.conf.d}"
+fi
 
 die() {
     echo "richy-plymouth-enable: $*" >&2
@@ -19,10 +27,11 @@ if [ "${RICHY_PLYMOUTH_DRYRUN:-}" != 1 ]; then
     command -v plymouth-set-default-theme >/dev/null 2>&1 || die "plymouth-set-default-theme not found; install the plymouth package. $conf was not changed."
 fi
 
-# Edits only the live HOOKS assignment the shell will use (the last one; the array may span lines, comments and quoted words
-# are understood) and only ever adds one word. Exit status: 0 = added, 2 = already there, 1 = refused (nothing written).
+# Edits only the live HOOKS assignment mkinitcpio will use (the last one, looking through the main file and then each
+# drop-in in order; the array may span lines, comments and quoted words are understood) and only ever adds one word.
+# Exit status: 0 = added, 2 = already there, 1 = refused (nothing written).
 status=0
-python3 -I - "$conf" <<'PY' || status=$?
+python3 -I - "$conf" "$dropins" <<'PY' || status=$?
 import os
 import re
 import shutil
@@ -30,6 +39,7 @@ import sys
 import tempfile
 
 path = os.path.realpath(sys.argv[1])
+dropdir = sys.argv[2] if len(sys.argv) > 2 else ""
 
 
 def refuse(why):
@@ -71,18 +81,32 @@ def read_words(raw, i, opener):
     return None
 
 
-try:
-    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
-        raw = f.read()
-except OSError as e:
-    refuse(f"cannot read it ({e.strerror})")
+files = [path]                                               # the order mkinitcpio reads them in: later ones win
+if dropdir and os.path.isdir(dropdir):
+    try:
+        files += sorted(os.path.realpath(os.path.join(dropdir, n)) for n in os.listdir(dropdir)
+                        if n.endswith(".conf") and os.path.isfile(os.path.join(dropdir, n)))
+    except OSError as e:
+        refuse(f"cannot read the drop-in folder {dropdir} ({e.strerror})")
 
-assignments = list(re.finditer(r"^[ \t]*HOOKS(\+?)=", raw, re.M))
-if any(a.group(1) for a in assignments):
+texts, sequence = {}, []                                     # sequence: every HOOKS assignment, in the order it runs
+for f_name in files:
+    try:
+        with open(f_name, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            texts[f_name] = f.read()
+    except OSError as e:
+        path = f_name
+        refuse(f"cannot read it ({e.strerror})")
+    for a in re.finditer(r"^[ \t]*HOOKS(\+?)=", texts[f_name], re.M):
+        sequence.append((f_name, bool(a.group(1)), a))
+
+plain = [i for i, (_, adds, _) in enumerate(sequence) if not adds]
+if any(adds for _, adds, _ in sequence[(plain[-1] + 1 if plain else 0):]):
     refuse("HOOKS+= adds to the list further down, which this tool does not follow; edit the file by hand")
-if not assignments:
+if not plain:
     refuse("no HOOKS=( ... ) line found")
-live = assignments[-1]
+path, _, live = sequence[plain[-1]]
+raw = texts[path]
 opener = raw[live.end():live.end() + 1]
 if opener not in ("(", '"', "'"):
     refuse("the HOOKS line is not an array or a quoted list")
@@ -129,7 +153,7 @@ esac
 if [ "${RICHY_PLYMOUTH_DRYRUN:-}" = 1 ]; then
     echo "Dry run: skipped plymouth-set-default-theme and the initramfs rebuild."
 else
-    plymouth-set-default-theme -R richyos || die "plymouth-set-default-theme failed; the hook is in $conf (original in $conf.richy-bak)"
+    plymouth-set-default-theme -R richyos || die "plymouth-set-default-theme failed; the hook was added to the file named above (its original is next to it, ending in .richy-bak)"
 fi
 
 cat <<'NOTE'

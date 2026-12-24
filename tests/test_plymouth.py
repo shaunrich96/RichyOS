@@ -33,8 +33,11 @@ def stub_command(directory: Path, name: str, body: str):
     return p
 
 
-def run_helper(conf, tmp_path, *, dry=True, bin_dir=None, only_bin_dir=False):
+def run_helper(conf, tmp_path, *, dry=True, bin_dir=None, only_bin_dir=False, dropins=None):
     env = {**os.environ, "RICHY_MKINITCPIO_CONF": str(conf)}
+    env.pop("RICHY_MKINITCPIO_DROPINS", None)
+    if dropins is not None:
+        env["RICHY_MKINITCPIO_DROPINS"] = str(dropins)
     env.pop("RICHY_PLYMOUTH_DRYRUN", None)
     if dry:
         env["RICHY_PLYMOUTH_DRYRUN"] = "1"
@@ -232,6 +235,77 @@ def test_enable_reports_a_failed_theme_step_after_the_hook_was_added(tmp_path):
     r = run_helper(conf, tmp_path, dry=False, bin_dir=bin_dir)
     assert r.returncode != 0
     assert "richy-bak" in r.stderr, "the message tells where the backup is"
+
+
+# ---- /etc/mkinitcpio.conf.d: drop-in files override the main file -----------------------------------------------------
+
+def dropin_dir(tmp_path, files):
+    d = tmp_path / "mkinitcpio.conf.d"
+    d.mkdir()
+    for name, text in files.items():
+        (d / name).write_text(text)
+    return d
+
+
+def test_a_dropin_that_sets_hooks_is_the_file_that_gets_the_plymouth_hook(tmp_path):
+    """mkinitcpio reads /etc/mkinitcpio.conf.d/*.conf after the main file and they win: editing only the main file
+    would report success and change nothing in the initramfs."""
+    conf = conf_file(tmp_path, DEFAULT_HOOKS)
+    d = dropin_dir(tmp_path, {"10-mine.conf": "HOOKS=(base udev autodetect block)\n", "99-notes.txt": "HOOKS=(not a conf file)\n"})
+    r = run_helper(conf, tmp_path, dropins=d)
+    assert r.returncode == 0, r.stderr
+    assert (d / "10-mine.conf").read_text() == "HOOKS=(base udev plymouth autodetect block)\n"
+    assert conf.read_text() == DEFAULT_HOOKS and (d / "99-notes.txt").read_text() == "HOOKS=(not a conf file)\n"
+    assert str(d / "10-mine.conf") in r.stdout and (d / "10-mine.conf.richy-bak").exists()
+
+
+def test_the_last_dropin_that_sets_hooks_wins_and_one_without_hooks_is_skipped(tmp_path):
+    conf = conf_file(tmp_path, DEFAULT_HOOKS)
+    d = dropin_dir(tmp_path, {"10-a.conf": "HOOKS=(base udev first)\n", "20-b.conf": "HOOKS=(base systemd second)\n",
+                              "30-c.conf": "COMPRESSION=zstd\n"})
+    assert run_helper(conf, tmp_path, dropins=d).returncode == 0
+    assert (d / "20-b.conf").read_text() == "HOOKS=(base systemd plymouth second)\n"
+    assert (d / "10-a.conf").read_text() == "HOOKS=(base udev first)\n"
+    assert conf.read_text() == DEFAULT_HOOKS
+
+
+def test_with_no_hooks_in_any_dropin_the_main_file_is_edited_as_before(tmp_path):
+    conf = conf_file(tmp_path, DEFAULT_HOOKS)
+    d = dropin_dir(tmp_path, {"10-x.conf": "COMPRESSION=zstd\n"})
+    assert run_helper(conf, tmp_path, dropins=d).returncode == 0
+    assert "udev plymouth autodetect" in conf.read_text() and (d / "10-x.conf").read_text() == "COMPRESSION=zstd\n"
+
+
+def test_a_dropin_that_adds_to_hooks_after_the_live_line_is_refused_untouched(tmp_path):
+    conf = conf_file(tmp_path, DEFAULT_HOOKS)
+    d = dropin_dir(tmp_path, {"50-more.conf": "HOOKS+=(lvm2)\n"})
+    r = run_helper(conf, tmp_path, dropins=d)
+    assert r.returncode != 0 and "+=" in r.stderr
+    assert conf.read_text() == DEFAULT_HOOKS and (d / "50-more.conf").read_text() == "HOOKS+=(lvm2)\n"
+
+
+def test_an_add_before_a_later_plain_assignment_does_not_matter(tmp_path):
+    """HOOKS+= in an early drop-in is wiped by a later HOOKS=(...), so the later one is simply the live line."""
+    conf = conf_file(tmp_path, DEFAULT_HOOKS)
+    d = dropin_dir(tmp_path, {"10-more.conf": "HOOKS+=(lvm2)\n", "20-all.conf": "HOOKS=(base udev block)\n"})
+    assert run_helper(conf, tmp_path, dropins=d).returncode == 0
+    assert (d / "20-all.conf").read_text() == "HOOKS=(base udev plymouth block)\n"
+
+
+def test_running_it_twice_with_a_dropin_adds_the_hook_once(tmp_path):
+    conf = conf_file(tmp_path, DEFAULT_HOOKS)
+    d = dropin_dir(tmp_path, {"10-mine.conf": "HOOKS=(base udev block)\n"})
+    assert run_helper(conf, tmp_path, dropins=d).returncode == 0
+    again = run_helper(conf, tmp_path, dropins=d)
+    assert again.returncode == 0 and "already" in again.stdout
+    assert (d / "10-mine.conf").read_text().count("plymouth") == 1
+
+
+def test_a_custom_config_file_ignores_dropins_like_mkinitcpio_dash_c_does(tmp_path):
+    conf = conf_file(tmp_path, DEFAULT_HOOKS)
+    d = dropin_dir(tmp_path, {"10-mine.conf": "HOOKS=(base udev block)\n"})
+    assert run_helper(conf, tmp_path).returncode == 0                       # no drop-in folder named: none is read
+    assert "udev plymouth autodetect" in conf.read_text() and (d / "10-mine.conf").read_text() == "HOOKS=(base udev block)\n"
 
 
 # ---- the theme -------------------------------------------------------------------------------------------------
