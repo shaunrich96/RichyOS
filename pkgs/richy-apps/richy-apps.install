@@ -4,6 +4,4 @@ post_install() {
   systemctl --global enable richy-update-check.timer >/dev/null 2>&1 || true
 }
 
-post_upgrade() {
-  post_install
-}
+# No post_upgrade: packages now update daily, and enabling the timers again each time would undo a user's `systemctl disable`.

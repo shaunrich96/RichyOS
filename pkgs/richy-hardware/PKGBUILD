@@ -3,7 +3,7 @@
 # Intel Core Ultra + Arc graphics, Intel Wi-Fi/Bluetooth, SOF audio).
 pkgname=richy-hardware
 pkgver=0.1.0
-pkgrel=1
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
 pkgdesc='RichyOS hardware support: firmware, GPU/audio/Wi-Fi/Bluetooth stack, power management'
 arch=(any)
 url='https://example.invalid/richyos'

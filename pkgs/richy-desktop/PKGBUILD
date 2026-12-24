@@ -2,7 +2,7 @@
 # Desktop integration: sessions, WhiteSur setup, kwin rule, shortcut, wallpaper. Builds from $startdir.
 pkgname=richy-desktop
 pkgver=0.1.0
-pkgrel=1
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
 pkgdesc='RichyOS desktop: Plasma + WhiteSur macOS-style look, XMB dock integration, gaming tweaks'
 arch=(any)
 url='https://example.invalid/richy-os'

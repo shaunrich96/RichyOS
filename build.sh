@@ -23,9 +23,20 @@ install_built() {  # install_built <package dir> : makepkg -s only finds depende
   sudo pacman -U --noconfirm --needed "${files[@]}"
 }
 
+set_pkgrel() {  # the PKGBUILDs in pkgs/ read RICHY_PKGREL: machines only update when a version goes up, and the commit count always does
+  if [ -n "${RICHY_PKGREL:-}" ]; then export RICHY_PKGREL; return; fi
+  [ -e "$here/.git" ] || return 0      # a plain copy of the sources: the PKGBUILDs fall back to 1
+  local shallow
+  shallow="$(git -C "$here" rev-parse --is-shallow-repository)" || die "git can't read $here"
+  [ "$shallow" = false ] || die "this is a shallow clone, so the commit count (our release number) is wrong: run 'git fetch --unshallow'"
+  RICHY_PKGREL="$(git -C "$here" rev-list --count HEAD)" || die "git can't count the commits in $here"
+  export RICHY_PKGREL
+}
+
 cmd_repo() {
   command -v makepkg >/dev/null || die "makepkg not found (run this on Arch Linux)"
   [ "$(id -u)" -ne 0 ] || die "run 'repo' as a normal user, not root"
+  set_pkgrel
   mkdir -p "$build/repo" "$build/aur"
   rm -f "$build"/repo/richy.db* "$build"/repo/richy.files*
   for d in "$here"/pkgs/*/; do

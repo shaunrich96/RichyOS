@@ -151,12 +151,22 @@ initramfs step and `RICHY_MKINITCPIO_CONF=/path` points it at another file (then
   Wayland may be limited.
 - **VLC**, **qBittorrent**, **SimpMusic** (AUR), **Chiaki** for **PS4/PS5 Remote Play** from *your own console* on your network
   (this is not PlayStation Plus cloud streaming).
-- A system timer (`richy-update.timer`, 3 minutes after boot and daily) installs and updates the **Flatpak** apps on its own.
+- **RichyOS updates itself.** A system timer (`richy-update.timer`, 3 minutes after boot and daily) compares the installed
+  `richy-*` packages with the ones published at `releases/download/packages` in `shaunrich96/RichyOS`, and installs newer ones.
+  You get a notification; log out and in to use the new version. `sudo richy-update richyos` does it right away.
+  Changes reach a machine once they are in the repository **and** GitHub has built and published them, because machines
+  install ready-built packages and never compile anything. If a new version needs newer Arch packages than you have, nothing
+  is changed and the notification asks you to run `sudo richy-update system`.
+  - To stay on the version you have, set `AUTO_RICHYOS=false` in `/etc/richy/update.conf`. If an update breaks something, do
+    that first, then go back to the version your installer came with: `sudo pacman -U /opt/richy-repo/richy-*.pkg.tar.zst`
+    (from a text console, `Ctrl+Alt+F3`, if the desktop doesn't start).
+  - The packages are not signed: whoever can publish releases in that repository can change every RichyOS machine.
+- The same timer installs and updates the **Flatpak** apps.
   Arch base-system upgrades are **off by default** (a surprise upgrade can break a working setup): you get a notification,
   then run `sudo richy-update system` when you are ready. SimpMusic updates are announced, then `richy-update aur` (it upgrades
-  the installed AUR apps by name; the other AUR-built packages in the image's `[richy]` repo, such as PCSX2, Vita3K and
-  `python-pysdl2`, stay at the version the image was built with until you rebuild it).
-  `/etc/richy/update.conf` has `AUTO_FLATPAK` and `AUTO_SYSTEM`.
+  the installed AUR apps by name; the other AUR-built packages in the `[richy]` repo, such as PCSX2, Vita3K and
+  `python-pysdl2`, are updated by `sudo richy-update system` when newer ones have been published).
+  `/etc/richy/update.conf` has `AUTO_RICHYOS`, `AUTO_FLATPAK` and `AUTO_SYSTEM`.
 
 ### Android apps
 Open an `.apk` (or `richy-apk install file.apk`). The first time, Waydroid downloads a vanilla LineageOS image (internet and
@@ -207,7 +217,8 @@ Because the histories are joined, a pull request from `RichyOS_Ver.Claw` into `m
 
 `RICHY_LIBRETRO_DIR` (cores, default `/usr/lib/libretro`), `RICHY_BIOS_DIR`, `RICHY_DATA_DIR`, `RICHY_PROTON_DIR`,
 `RICHY_VITA3K_DIR`, `RICHY_RCHEEVOS_LIB`, `RICHY_DISCORD_CLIENT_ID`, `RICHY_MKINITCPIO_CONF`, `RICHY_MKINITCPIO_DROPINS` and `RICHY_PLYMOUTH_DRYRUN` (boot splash helper),
-and for the builder `RICHY_BUILD_DIR`, `RICHY_RELENG_DIR`.
+and for the builder `RICHY_BUILD_DIR`, `RICHY_RELENG_DIR`, `RICHY_PKGREL` (the packages' release number; `build.sh` uses the commit
+count, so it needs a full clone, not a shallow one).
 
 ## Packages that are not in the official repos
 
@@ -217,7 +228,7 @@ Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-a
 
 ## Tested here
 
-`./venv/bin/python -m pytest` (672 tests): system detection, library scanning, ROM and Windows launchers (command
+`./venv/bin/python -m pytest` (689 tests): system detection, library scanning, ROM and Windows launchers (command
 construction), cover art on ROM tiles against made-up scraper databases (missing, damaged, locked, pointing at missing files), the
 Recent row (history file handling), the scraper's config, the fetch-then-download commands end to end, its window's actions (offscreen), artwork file names and installed command (with the network library
 replaced by a stand-in), the boot splash helper on made-up `mkinitcpio.conf` files (including comments, several lines, symlinks,
@@ -225,7 +236,8 @@ nothing to change) with a stand-in for `plymouth-set-default-theme`, the built-i
 Search, task manager and file manager QML rendered offscreen and driven by keyboard events, the controller-to-mouse logic,
 the Discord presence daemon against a fake Discord socket, the RetroAchievements chain (login, game hash, unlock, award,
 mastery) against a fake server with the real compiled `rcheevos`, the task manager on real processes (sampling, CPU, ending,
-force-killing, protection), the file manager on real temporary folders (copy/move/trash/restore), the update planner,
+force-killing, protection), the file manager on real temporary folders (copy/move/trash/restore), the update planner, a RichyOS update with
+the real `pacman` (version 6) from a small repository on a local web server (skipped without `pacman` and root),
 packaging (`package()` of each PKGBUILD run against the tree), shellcheck on every script, and the ISO profile assembly
 against a **made-up releng tree** (not archiso's real profile: its real file set was not available here, so the live user's
 groups are also set through `sysusers.d`).
@@ -249,6 +261,7 @@ Everything below needs a real Arch machine and hardware, and none of it has run:
   encrypted disk with the splash; every bootloader. The tests only change a copy of the config file.
 - Plasma: panel script, first-login script, KWin rules, global shortcuts (copied into existing users' homes by
   `richy-finish-install`; users created later get them from `/etc/skel`), `kdotool`, notification look.
+- RichyOS updates from the real GitHub release, with Arch's current `pacman`, and the notification afterwards.
 - Flatpak installs (the application ids are from memory), the update timer, Heroic, Discord voice and screen share, Chiaki.
 - Waydroid and the whole Android layer; Steam/Proton launching.
 - **Discord Rich Presence against the real Discord**, and **RetroAchievements against the real server** (only fakes were used);

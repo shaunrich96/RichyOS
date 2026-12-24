@@ -2,7 +2,7 @@
 # Builds from the repository tree ($startdir), so it works with plain `makepkg` next to the sources.
 pkgname=richy-shell
 pkgver=0.1.0
-pkgrel=1
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
 pkgdesc='RichyOS: XMB dock, built-in libretro emulator player, ROM and Windows (Proton) launchers'
 arch=(any)
 url='https://example.invalid/richy-os'
