@@ -10,6 +10,8 @@ import json
 import os
 import struct
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +29,7 @@ class Paths:
     windows_registry: Path = None
     app_dirs: list = field(default_factory=list)
     vita_root: Path = None
+    metadata_db: Path = None      # the richy-metadata scraper's cache (cover art); read-only here
 
     @classmethod
     def default(cls):
@@ -41,6 +44,7 @@ class Paths:
                       Path("/var/lib/flatpak/exports/share/applications"),
                       home / ".local/share/flatpak/exports/share/applications"],
             vita_root=Path(os.environ.get("RICHY_VITA3K_DIR", home / ".local/share/Vita3K/Vita3K")),
+            metadata_db=home / ".local/share/richyos/metadata.db",
         )
 
     def ensure_dirs(self):
@@ -133,10 +137,41 @@ def scan_vita(vita_root) -> list:
     return sorted(items, key=lambda i: i["title"].lower())
 
 
-def scan_roms(rom_root) -> list:
+def _scraped_covers(db) -> dict:
+    """{rom path: cover picture} from the richy-metadata scraper's cache; {} when it is missing or unreadable.
+
+    The cache belongs to the scraper: it is opened read-only (so it is never created or changed here), waits only a
+    moment if the scraper has it locked, and every row that does not name a real picture file is skipped.
+    """
+    db = Path(db) if db else None
+    if db is None or not db.is_file():
+        return {}
+    covers = {}
+    try:
+        with closing(sqlite3.connect(Path(os.path.abspath(db)).as_uri() + "?mode=ro", uri=True, timeout=0.2)) as con:
+            rows = con.execute("SELECT rom_path, metadata_json FROM metadata").fetchall()
+    except (sqlite3.Error, OSError, ValueError):
+        return {}
+    for rom_path, blob in rows:
+        try:
+            cover = json.loads(blob).get("local_cover")
+            if isinstance(rom_path, str) and isinstance(cover, str) and cover and Path(cover).is_file():
+                covers[rom_path] = cover
+        except (ValueError, TypeError, AttributeError, OSError):
+            continue
+    return covers
+
+
+def cover_for(db, rom) -> str:
+    """The cover picture the scraper saved for this ROM, or ""."""
+    return _scraped_covers(db).get(str(rom), "")
+
+
+def scan_roms(rom_root, metadata_db=None) -> list:
     rom_root = Path(rom_root)
     if not rom_root.exists():
         return []
+    covers = _scraped_covers(metadata_db)
     found = []
     for path in rom_root.rglob("*"):
         if not path.is_file() or path.name.startswith("."):
@@ -148,7 +183,7 @@ def scan_roms(rom_root) -> list:
             continue                                   # track file of a cue sheet
         found.append((sid, path))
     found.sort(key=lambda sp: (_SYSTEM_ORDER.index(sp[0]), clean_title(sp[1].name).lower()))
-    return [_item(f"rom:{p}", clean_title(p.name), SYSTEMS[s].name, ["richy-rom", str(p)])
+    return [_item(f"rom:{p}", clean_title(p.name), SYSTEMS[s].name, ["richy-rom", str(p)], covers.get(str(p), ""))
             for s, p in found]
 
 
@@ -210,7 +245,7 @@ def build_categories(env: Paths) -> list:
     return [
         {"id": "games", "title": "Games", "icon": "games", "items": scan_steam(env.steam_roots)},
         {"id": "windows", "title": "Windows", "icon": "windows", "items": scan_windows(env.windows_registry)},
-        {"id": "retro", "title": "Retro", "icon": "retro", "items": scan_roms(env.rom_root) + scan_vita(env.vita_root)},
+        {"id": "retro", "title": "Retro", "icon": "retro", "items": scan_roms(env.rom_root, env.metadata_db) + scan_vita(env.vita_root)},
         {"id": "apps", "title": "Apps", "icon": "apps", "items": scan_apps(env.app_dirs)},
         {"id": "settings", "title": "Settings", "icon": "settings", "items": _settings(env)},
         {"id": "power", "title": "Power", "icon": "power", "items": _power()},

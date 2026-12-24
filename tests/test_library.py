@@ -140,3 +140,121 @@ def test_nds_roms_are_listed_and_get_their_own_folder(tmp_path):
     env = Paths(home=tmp_path, rom_root=tmp_path / "ROMs")
     env.ensure_dirs()
     assert (tmp_path / "ROMs" / "nds").is_dir()
+
+
+# ---- cover art from the scraper's cache --------------------------------------------------------------------------
+
+_SCRAPER_SCHEMA = ("CREATE TABLE metadata (rom_path TEXT PRIMARY KEY, rom_hash TEXT, metadata_json TEXT, provider TEXT, "
+                   "source_id TEXT, matched_by TEXT, confidence REAL, fetched_at TEXT, updated_at TEXT)")
+
+
+def scraper_db(path, rows):
+    """A cache with the same table the richy-metadata scraper creates; rows are (rom_path, metadata_json)."""
+    import sqlite3
+    con = sqlite3.connect(path)
+    con.execute(_SCRAPER_SCHEMA)
+    for rom, js in rows:
+        con.execute("INSERT INTO metadata (rom_path, metadata_json) VALUES (?, ?)", (str(rom), js))
+    con.commit()
+    con.close()
+
+
+def test_cover_for_returns_the_cover_the_scraper_saved(tmp_path):
+    cover = tmp_path / "123_cover.png"
+    cover.write_bytes(b"png")
+    rom = tmp_path / "ROMs" / "snes" / "Zelda.sfc"
+    db = tmp_path / "metadata.db"
+    scraper_db(db, [(rom, json.dumps({"name": "Zelda", "local_cover": str(cover)}))])
+    assert library.cover_for(db, rom) == str(cover)
+    assert library.cover_for(db, tmp_path / "other.sfc") == ""
+
+
+def test_cover_for_is_empty_for_every_kind_of_bad_cache(tmp_path):
+    rom = tmp_path / "Game.nes"
+    gone = tmp_path / "gone.png"
+    folder = tmp_path / "a_folder"
+    folder.mkdir()
+    cases = {
+        "no file": None,
+        "not sqlite": b"this is not a database",
+        "cover file missing": json.dumps({"local_cover": str(gone)}),
+        "cover is a folder": json.dumps({"local_cover": str(folder)}),
+        "cover is a device": json.dumps({"local_cover": "/dev/null"}),
+        "cover empty": json.dumps({"local_cover": ""}),
+        "cover is a number": json.dumps({"local_cover": 5}),
+        "no local_cover": json.dumps({"name": "x"}),
+        "json is a list": json.dumps(["a"]),
+        "json is null": "null",
+        "json is broken": "{not json",
+        "json is empty": "",
+    }
+    for label, content in cases.items():
+        db = tmp_path / f"{abs(hash(label))}.db"
+        if isinstance(content, bytes):
+            db.write_bytes(content)
+        elif isinstance(content, str):
+            scraper_db(db, [(rom, content)])
+        assert library.cover_for(db, rom) == "", label
+
+
+def test_cover_for_never_creates_or_changes_the_cache(tmp_path):
+    rom = tmp_path / "Game.nes"
+    missing = tmp_path / "metadata.db"
+    assert library.cover_for(missing, rom) == ""
+    assert not missing.exists() and list(tmp_path.iterdir()) == []
+    cover = tmp_path / "c.png"
+    cover.write_bytes(b"png")
+    db = tmp_path / "real.db"
+    scraper_db(db, [(rom, json.dumps({"local_cover": str(cover)}))])
+    before = (db.read_bytes(), db.stat().st_mtime_ns)
+    assert library.cover_for(db, rom) == str(cover)
+    assert (db.read_bytes(), db.stat().st_mtime_ns) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["c.png", "real.db"]
+
+
+def test_cover_for_does_not_hang_when_the_scraper_has_the_cache_locked(tmp_path):
+    import sqlite3, time
+    rom = tmp_path / "Game.nes"
+    db = tmp_path / "metadata.db"
+    scraper_db(db, [(rom, json.dumps({"local_cover": str(tmp_path)}))])
+    writer = sqlite3.connect(db, isolation_level=None)
+    writer.execute("BEGIN EXCLUSIVE")
+    try:
+        t0 = time.monotonic()
+        assert library.cover_for(db, rom) == ""
+        assert time.monotonic() - t0 < 3
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+
+
+def test_scan_roms_uses_the_scraped_cover_as_the_tile_picture(tmp_path):
+    (tmp_path / "snes").mkdir()
+    with_art = tmp_path / "snes" / "Zelda.sfc"
+    without = tmp_path / "snes" / "Mario.sfc"
+    with_art.write_bytes(b"x")
+    without.write_bytes(b"x")
+    cover = tmp_path / "zelda.png"
+    cover.write_bytes(b"png")
+    db = tmp_path / "metadata.db"
+    scraper_db(db, [(with_art, json.dumps({"local_cover": str(cover)}))])
+    icons = {i["title"]: i["icon"] for i in scan_roms(tmp_path, db)}
+    assert icons == {"Zelda": str(cover), "Mario": ""}
+    assert {i["title"]: i["icon"] for i in scan_roms(tmp_path)} == {"Zelda": "", "Mario": ""}
+
+
+def test_build_categories_hands_the_scraper_cache_to_the_retro_row(tmp_path):
+    rom_root = tmp_path / "ROMs"
+    (rom_root / "nes").mkdir(parents=True)
+    rom = rom_root / "nes" / "Contra.nes"
+    rom.write_bytes(b"x")
+    cover = tmp_path / "contra.png"
+    cover.write_bytes(b"png")
+    db = tmp_path / "metadata.db"
+    scraper_db(db, [(rom, json.dumps({"local_cover": str(cover)}))])
+    env = Paths(home=tmp_path, rom_root=rom_root, metadata_db=db, app_dirs=[], steam_roots=[],
+                windows_registry=tmp_path / "w.json", vita_root=tmp_path / "vita")
+    retro = next(c for c in build_categories(env) if c["id"] == "retro")
+    assert [i["icon"] for i in retro["items"]] == [str(cover)]
+    assert Paths.default().metadata_db.name == "metadata.db"
+    assert str(Paths.default().metadata_db).endswith(".local/share/richyos/metadata.db")
