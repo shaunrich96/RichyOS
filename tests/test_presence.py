@@ -429,3 +429,9 @@ def test_end_to_end_a_running_emulator_shows_up_on_a_fake_discord(runtime, tmp_p
     assert wait_for(lambda: len(srv.frames) == 2) and srv.frames[1]["args"]["activity"] is None
     client.close()
     srv.close()
+
+
+def test_melonds_shows_the_nintendo_ds_game_and_ignores_a_launcher_with_no_rom():
+    games = detect([["melonDS", "/g/Mario Kart DS (USA).nds"], ["/usr/bin/melonds", "/g/Pokemon Black.nds"]])
+    assert [(g.name, g.system) for g in games] == [("Mario Kart DS", "Nintendo DS"), ("Pokemon Black", "Nintendo DS")]
+    assert detect([["melonDS"]]) == []

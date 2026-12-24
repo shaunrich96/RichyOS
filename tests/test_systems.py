@@ -191,3 +191,14 @@ def test_new_systems_use_standalone_emulators():
 
 def test_the_xbox_360_is_not_pretended():
     assert "xbox360" not in SYSTEMS and detect_system(Path("game.xex")) is None
+
+
+def test_nintendo_ds_is_detected_by_extension_even_in_another_systems_folder(tmp_path):
+    p = tmp_path / "Mario Kart DS (USA).nds"
+    p.write_bytes(b"x")
+    assert detect_system(p) == "nds"
+    assert SYSTEMS["nds"].name == "Nintendo DS" and SYSTEMS["nds"].cores == ()
+    other = tmp_path / "psp"          # the extension wins over a folder named for another system
+    other.mkdir()
+    (other / "Game.nds").write_bytes(b"x")
+    assert detect_system(other / "Game.nds") == "nds"

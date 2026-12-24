@@ -129,3 +129,14 @@ def test_default_app_dirs_include_system_and_user_flatpak_exports():
     dirs = {str(d) for d in Paths.default().app_dirs}
     assert "/var/lib/flatpak/exports/share/applications" in dirs
     assert any(d.endswith(".local/share/flatpak/exports/share/applications") for d in dirs)
+
+
+def test_nds_roms_are_listed_and_get_their_own_folder(tmp_path):
+    from richy.library import Paths
+    (tmp_path / "ds").mkdir()
+    (tmp_path / "ds" / "Pokémon Black (USA).nds").write_bytes(b"x")
+    items = scan_roms(tmp_path)
+    assert [(i["title"], i["subtitle"]) for i in items] == [("Pokémon Black", "Nintendo DS")]
+    env = Paths(home=tmp_path, rom_root=tmp_path / "ROMs")
+    env.ensure_dirs()
+    assert (tmp_path / "ROMs" / "nds").is_dir()

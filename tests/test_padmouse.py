@@ -405,3 +405,15 @@ def test_the_daemon_dies_on_sigterm_instead_of_waiting_for_systemds_stop_timeout
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_pad_mouse_steps_aside_for_melonds_under_either_binary_name(tmp_path, monkeypatch):
+    from richy import romlaunch
+    from richy.romlaunch import build_command
+    rom = tmp_path / "ROMs" / "nds" / "Game.nds"
+    rom.parent.mkdir(parents=True)
+    rom.write_bytes(b"x")
+    for which in (lambda n: "/usr/bin/melonDS" if n == "melonDS" else None,
+                  lambda n: "/usr/bin/melonds" if n == "melonds" else None):
+        monkeypatch.setattr(romlaunch.shutil, "which", which)
+        assert build_command(rom)[0] in GAME_COMMS

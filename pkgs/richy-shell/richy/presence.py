@@ -4,7 +4,7 @@ Discord only shows a presence for a *Discord application*, and an application id
 RichyOS cannot ship one. Create one (free, 1 minute) at https://discord.com/developers/applications, name it
 "RichyOS" (that is the name people see after "Playing"), then run `richy-presence --client-id <Application ID>`.
 
-The daemon looks at the running programs: the built-in player, PCSX2, Dolphin, PPSSPP, Vita3K, xemu, Steam games
+The daemon looks at the running programs: the built-in player, PCSX2, Dolphin, PPSSPP, melonDS, Vita3K, xemu, Steam games
 and Windows programs started through richy-run. It speaks Discord's local IPC protocol itself (no extra library).
 """
 from __future__ import annotations
@@ -217,6 +217,9 @@ def _detect_one(pid, argv, steam_name):
     if prog in ("ppsspp", "ppssppsdl", "ppssppqt"):
         pos = _positional(args)
         return _rom_game(pos[-1], pid, "psp") if pos else None
+    if prog == "melonds":
+        pos = _positional(args)
+        return _rom_game(pos[-1], pid, "nds") if pos else None
     if prog == "xemu":
         if "-dvd_path" in args and args.index("-dvd_path") + 1 < len(args):
             return _rom_game(args[args.index("-dvd_path") + 1], pid, "xbox")

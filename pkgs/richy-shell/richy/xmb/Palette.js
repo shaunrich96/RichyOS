@@ -29,7 +29,7 @@ function catTint(id) { return TINTS[id] || "#7d7d85"; }
 var HINTS = {
     games: "No Steam games found yet. Install or sign in to Steam and they will show up here.",
     windows: "No Windows programs yet. Double-click any .exe or .msi, or use Settings > Run Windows Program.",
-    retro: "No ROMs found. Drop them into ~/Games/ROMs/<system>/ (nes, snes, gb, gbc, gba, genesis, n64, ps1, ps2, psp, vita, gamecube, wii, xbox).",
+    retro: "No ROMs found. Drop them into ~/Games/ROMs/<system>/ (nes, snes, gb, gbc, gba, nds, genesis, n64, ps1, ps2, psp, vita, gamecube, wii, xbox).",
     apps: "No applications found.",
     running: "Nothing is running."
 };

@@ -392,3 +392,10 @@ def test_file_manager_is_packaged_opens_folders_by_default_and_has_its_shortcut(
     cp.optionxform = str
     cp.read(DESKTOP / "data/kglobalshortcutsrc")
     assert cp["services][richy-files.desktop"]["_launch"] == "Meta+E"
+
+
+def test_shell_package_lists_melonds_as_optional():
+    out = subprocess.run(["bash", "-c", 'source "$1"; echo "${optdepends[*]}"', "bash", str(SHELL / "PKGBUILD")],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert "melonds:" in out.stdout

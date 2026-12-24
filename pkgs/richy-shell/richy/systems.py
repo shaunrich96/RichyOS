@@ -28,6 +28,7 @@ SYSTEMS = {
                   ("gameboycolor", "game boy color")),
     "gba": System("gba", "Game Boy Advance", (".gba",), ("mgba_libretro.so",),
                   ("gameboyadvance", "game boy advance")),
+    "nds": System("nds", "Nintendo DS", (".nds",), (), ("ds", "nintendods", "nintendo ds")),
     "genesis": System("genesis", "Sega Genesis", (".md", ".gen", ".smd"),
                       ("genesis_plus_gx_libretro.so",), ("megadrive", "mega drive", "md", "sega")),
     "n64": System("n64", "Nintendo 64", (".z64", ".n64", ".v64"),

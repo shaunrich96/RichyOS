@@ -44,6 +44,13 @@ def _ppsspp_bin() -> str:
     return "PPSSPPSDL"
 
 
+def _melonds_bin() -> str:
+    for name in ("melonDS", "melonds"):
+        if shutil.which(name):
+            return name
+    return "melonDS"
+
+
 _XBOX_PIECES = (("bootrom_path", "MCPX boot ROM (like mcpx_1.0.bin)"),
                 ("flashrom_path", "flash BIOS (like Complex_4627.bin)"),
                 ("hdd_path", "hard disk image (xbox_hdd.qcow2)"))
@@ -142,6 +149,8 @@ def build_command(rom, core_dir=None, bios_dir=None) -> list:
         return [*base, "-full-screen", "-dvd_path", str(rom)]
     if sid == "psp":
         return [_ppsspp_bin(), "--fullscreen", str(rom)]
+    if sid == "nds":                           # standalone melonDS; no flags, so nothing here can be wrong about its CLI
+        return [_melonds_bin(), str(rom)]
     if sid == "vita":
         if rom.suffix.lower() != ".psvita":
             return ["Vita3K", str(rom)]        # .vpk/.zip/.pkg: Vita3K installs it, you then launch from the XMB
