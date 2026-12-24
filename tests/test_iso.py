@@ -136,7 +136,7 @@ def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
     bin_.mkdir()
     log = tmp_path / "chroot.log"
     stub = bin_ / "arch-chroot"
-    stub.write_text(f'#!/usr/bin/env bash\necho "$@" >> {log}\n')
+    stub.write_text(f'#!/usr/bin/env bash\necho "$@" >> {log}\ncp -n {target}/etc/pacman.conf {tmp_path}/conf-during-install\n')
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "RICHY_REPO_SRC": str(repo)}
     for _ in range(2):          # twice: must not duplicate anything
@@ -145,6 +145,11 @@ def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
     conf = (target / "etc/pacman.conf").read_text()
     assert conf.count("[richy]") == 1 and conf.count("[multilib]") == 1 and "#[multilib]" not in conf
     assert (target / "opt/richy-repo/richy.db.tar.zst").exists()
+    # the published packages come first, the copy from the image is the fallback, and the install itself used only the copy
+    assert conf.endswith("[richy]\nSigLevel = Optional TrustAll\n"
+                         "Server = https://github.com/shaunrich96/RichyOS/releases/download/packages\n"
+                         "Server = file:///opt/richy-repo\n")
+    assert "releases/download" not in (tmp_path / "conf-during-install").read_text()
     assert "pacman -Sy --noconfirm --needed richy-desktop richy-hardware richy-apps" in log.read_text()
     assert "Session=richy-desktop.desktop" in (target / "etc/sddm.conf.d/richy.conf").read_text()
 

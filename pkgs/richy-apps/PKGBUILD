@@ -3,7 +3,7 @@
 # them current, and the Android (Waydroid, no Google services) layer. Builds from $startdir.
 pkgname=richy-apps
 pkgver=0.1.0
-pkgrel=1
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
 pkgdesc='RichyOS apps: launchers, media, downloads, auto-update timer, Android APK support'
 arch=(any)
 url='https://example.invalid/richy-os'
@@ -11,6 +11,7 @@ license=('GPL-3.0-or-later')
 depends=(richy-shell flatpak pacman-contrib steam waydroid simpmusic-bin
          xdg-desktop-portal-kde xdg-desktop-portal-gtk pipewire pipewire-pulse libnotify polkit
          paru-bin)   # `richy-update aur` upgrades SimpMusic and other AUR apps with it
+backup=(etc/richy/update.conf)   # an update never replaces the settings someone changed
 install=richy-apps.install
 
 package() {

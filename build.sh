@@ -34,6 +34,16 @@ import_keys() {  # import_keys <package dir> : makepkg checks a source's signatu
   done < <(sed -nE 's/^[[:space:]]*validpgpkeys = ([0-9A-F]{40})$/\1/p' "$1/.SRCINFO" 2>/dev/null)
 }
 
+set_pkgrel() {  # the PKGBUILDs in pkgs/ read RICHY_PKGREL: machines only update when a version goes up, and the commit count always does
+  if [ -n "${RICHY_PKGREL:-}" ]; then export RICHY_PKGREL; return; fi
+  [ -e "$here/.git" ] || return 0      # a plain copy of the sources: the PKGBUILDs fall back to 1
+  local shallow
+  shallow="$(git -C "$here" rev-parse --is-shallow-repository)" || die "git can't read $here"
+  [ "$shallow" = false ] || die "this is a shallow clone, so the commit count (our release number) is wrong: run 'git fetch --unshallow'"
+  RICHY_PKGREL="$(git -C "$here" rev-list --count HEAD)" || die "git can't count the commits in $here"
+  export RICHY_PKGREL
+}
+
 need_makepkg() {
   command -v makepkg >/dev/null || die "makepkg not found (run this on Arch Linux)"
   [ "$(id -u)" -ne 0 ] || die "run '$1' as a normal user, not root"
@@ -42,6 +52,7 @@ need_makepkg() {
 
 cmd_own() {
   need_makepkg "${1:-own}"
+  set_pkgrel
   for d in "$here"/pkgs/*/; do
     ( cd "$d" && PKGDEST="$build/repo" makepkg -dfc --noconfirm )
   done

@@ -113,6 +113,65 @@ jobs:
           compression-level: 0
           retention-days: 5
 
+  iso:
+    needs: [own, aur]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift
+          df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+          path: build/repo
+      - name: Build the ISO
+        run: |
+          docker run --rm --privileged -v "$PWD:/src" -w /src archlinux:base-devel bash -euc '
+            pacman-key --init
+            pacman-key --populate
+            pacman -Syu --noconfirm --needed archiso grub
+            ./build.sh index
+            ./build.sh iso'
+          sudo chown -R "$USER:" out
+          sudo rm -rf build/work
+          cd out && sha256sum *.iso | tee SHA256SUMS && ls -lh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: richyos-iso
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  boot:
+    needs: iso
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: richyos-iso
+          path: out
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils ovmf libarchive-tools
+          sudo chmod 666 /dev/kvm
+      - name: Start the ISO in a virtual machine
+        run: python3 .github/scripts/boot-iso.py out/*.iso boot-test
+      - if: always()
+        run: rm -rf boot-test/boot boot-test/*.qmp boot-test/*.serial
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-test
+          path: boot-test/
+          retention-days: 14
+
   # The rolling release "packages" is the pacman repository that installed systems update from.
   publish:
     needs: [tests, own, aur]

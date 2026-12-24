@@ -6,7 +6,7 @@
 # tagline, with the Orbitron and JetBrains Mono fonts installed), so building the package needs no librsvg and no fonts.
 pkgname=richy-plymouth
 pkgver=1.0.0
-pkgrel=1
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
 pkgdesc='RichyOS boot splash (Plymouth theme) and the command that turns it on'
 arch=(any)
 url='https://github.com/shaunrich96/RichyOS'
