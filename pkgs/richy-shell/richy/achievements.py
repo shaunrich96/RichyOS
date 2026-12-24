@@ -29,7 +29,6 @@ import time
 import urllib.error
 import urllib.request
 import wave
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -209,6 +208,41 @@ def load_lib(path) -> C.CDLL:
     return lib
 
 
+class _DaemonPool:
+    """A few worker threads for HTTP calls. Unlike ThreadPoolExecutor's, they are daemon threads: Python joins the
+    executor's threads at exit, so one slow request kept the player (and the pad-mouse it pauses) alive for its
+    whole network timeout after the game had closed."""
+
+    def __init__(self, workers: int, prefix: str):
+        self._jobs: queue.SimpleQueue = queue.SimpleQueue()
+        self._workers = workers
+        for n in range(workers):
+            threading.Thread(target=self._work, name=f"{prefix}-{n}", daemon=True).start()
+
+    def _work(self):
+        while True:
+            job = self._jobs.get()
+            if job is None:
+                return
+            fn, args = job
+            try:
+                fn(*args)
+            except Exception:                       # a failed request must not kill the worker
+                pass
+
+    def submit(self, fn, *args) -> None:
+        self._jobs.put((fn, args))
+
+    def shutdown(self) -> None:
+        try:
+            while True:
+                self._jobs.get_nowait()             # drop what has not started
+        except queue.Empty:
+            pass
+        for _ in range(self._workers):
+            self._jobs.put(None)
+
+
 class Session:
     """One RetroAchievements session: a user, and (once start() is used) one loaded game."""
 
@@ -219,7 +253,7 @@ class Session:
         self.ready = self.finished = False
         self._login = None
         self._done = queue.Queue()          # finished HTTP calls waiting to be handed back to rcheevos
-        self._pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="richy-ra")
+        self._pool = _DaemonPool(3, "richy-ra")
         self._alive = True
         self._warned = False
         self._keep = []                     # ctypes callbacks must outlive the client
@@ -355,7 +389,7 @@ class Session:
 
     def close(self) -> None:
         self._alive = False
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        self._pool.shutdown()
         if self.client:
             self.lib.rc_client_destroy(self.client)
             self.client = None

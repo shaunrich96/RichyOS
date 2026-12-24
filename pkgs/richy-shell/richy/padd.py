@@ -126,6 +126,7 @@ class SdlPads:
         self.sdl = sdl2
         os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
         sdl2.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", b"1")
+        sdl2.SDL_SetHint(b"SDL_NO_SIGNAL_HANDLERS", b"1")     # else SIGTERM becomes an SDL_QUIT event nobody reads
         sdl2.SDL_Init(sdl2.SDL_INIT_GAMECONTROLLER | sdl2.SDL_INIT_EVENTS)
         load_mappings()
         self.pads, self._events = {}, []         # instance id -> (controller handle, name)

@@ -24,6 +24,12 @@ def test_folders_come_first_and_names_sort_naturally(tmp_path):
     assert names == ["Alpha", "zeta", "File1.txt", "file2.txt", "file10.txt"]
 
 
+def test_a_folder_with_superscript_digits_in_a_name_can_still_be_listed(tmp_path):
+    for n in ("5²", "10", "2"):
+        touch(tmp_path / n)
+    assert [e.name for e in model.list_dir(tmp_path)] == ["2", "5²", "10"]
+
+
 def test_hidden_files_are_filtered_unless_asked_for(tmp_path):
     touch(tmp_path / ".secret")
     touch(tmp_path / "plain")
@@ -229,6 +235,22 @@ def test_trash_follows_the_freedesktop_layout(home):
     assert info[0] == "[Trash Info]"
     assert f"Path={home}/Documents/My%20Notes.txt" in info
     assert any(line.startswith("DeletionDate=20") and len(line) == len("DeletionDate=2026-01-01T00:00:00") for line in info)
+
+
+def test_a_move_that_copied_but_could_not_remove_the_original_leaves_no_orphan_copy_in_the_trash(home, monkeypatch):
+    # e.g. a read-only folder or USB stick: the rename fails, shutil falls back to copy and then cannot delete the source
+    import shutil
+    f = touch(home / "usb/big.bin", "data")
+
+    def copy_then_fail(src, dst):
+        shutil.copy2(src, dst)
+        raise PermissionError(1, "Operation not permitted", src)
+    monkeypatch.setattr(shutil, "move", copy_then_fail)
+    with pytest.raises(FilesError):
+        model.trash(f)
+    t = home / ".local/share/Trash"
+    assert f.read_text() == "data"                                   # the original is untouched
+    assert list((t / "files").iterdir()) == [] and list((t / "info").iterdir()) == []
 
 
 def test_two_files_with_the_same_name_can_both_be_trashed(home):

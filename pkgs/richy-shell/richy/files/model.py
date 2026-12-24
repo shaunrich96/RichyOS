@@ -51,7 +51,7 @@ class Entry:
 
 
 def _natural(name: str):
-    return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", name)]
+    return [int(t) if t.isdecimal() else t.casefold() for t in re.split(r"(\d+)", name)]   # isdigit() is true for '²', int() is not
 
 
 _SORTS = {"name": lambda e: _natural(e.name), "size": lambda e: (e.size, _natural(e.name)),
@@ -256,10 +256,14 @@ def trash(path) -> Path:
         record = info / f"{name}.trashinfo"
         record.write_text("[Trash Info]\nPath=%s\nDeletionDate=%s\n"
                           % (quote(str(p)), time.strftime("%Y-%m-%dT%H:%M:%S")))
+        is_folder = p.is_dir() and not p.is_symlink()
         try:
             shutil.move(str(p), str(files / name))
         except (OSError, shutil.Error):
-            record.unlink(missing_ok=True)
+            if os.path.lexists(p) and not is_folder:    # a file the move could not remove is intact: drop its copy
+                (files / name).unlink(missing_ok=True)
+                record.unlink(missing_ok=True)
+            # a folder may be half deleted: the trash copy is then the only whole one, so it and its record stay
             raise
     except PermissionError:
         raise FilesError(f"You don't have permission to move “{p.name}” to the trash") from None

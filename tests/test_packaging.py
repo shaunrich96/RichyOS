@@ -111,13 +111,33 @@ def test_richy_desktop_package_contents(tmp_path):
                 "etc/xdg/autostart/richy-first-login.desktop", "usr/share/backgrounds/richy/richy-wave.svg",
                 "usr/lib/sysctl.d/99-richy-gaming.conf", "usr/share/icons/hicolor/scalable/apps/richy-logo.svg",
                 "etc/xdg/mimeapps.list", "usr/share/color-schemes/RichyNeon.colors",
-                "usr/lib/environment.d/90-richy-cursor.conf", "usr/share/icons/default/index.theme",
+                "usr/lib/environment.d/90-richy-cursor.conf", "etc/skel/.icons/default/index.theme",
                 "etc/skel/.config/kcminputrc"):
         assert (pkg / rel).exists(), rel
     deps = meta["DEPENDS"].split()
     for d in ("richy-shell", "plasma-desktop", "whitesur-kde-theme", "whitesur-icon-theme", "sddm",
               "gamescope", "steam", "qt6-tools", "pipewire-pulse", "apple_cursor", "ttf-orbitron", "ttf-exo-2"):
         assert d in deps, d
+
+
+def test_desktop_package_owns_no_file_that_arch_default_cursors_owns(tmp_path):
+    # /usr/share/icons/default/index.theme belongs to Arch's default-cursors (a libxcursor dependency):
+    # shipping it makes pacman abort with a file conflict, so the cursor default goes in each user's ~/.icons instead
+    pkg, _ = pkg_build(DESKTOP, tmp_path)
+    assert not (pkg / "usr/share/icons/default/index.theme").exists()
+    assert not (pkg / "usr/share/icons/default").exists()
+    assert (pkg / "etc/skel/.icons/default/index.theme").read_text().count("Inherits=macOS") == 1
+
+
+def test_installed_system_gets_the_terminal_browser_and_helpers_the_docs_and_xmb_rely_on(tmp_path):
+    # packages.extra only reaches the live image: an archinstall system gets what the packages depend on
+    (tmp_path / "d").mkdir()
+    _, desk = pkg_build(DESKTOP, tmp_path / "d")
+    for d in ("konsole", "firefox", "dolphin", "kate", "spectacle", "kdotool"):
+        assert d in desk["DEPENDS"].split(), d
+    (tmp_path / "a").mkdir()
+    _, apps = pkg_build(ROOT / "pkgs/richy-apps", tmp_path / "a")
+    assert "paru-bin" in apps["DEPENDS"].split()
 
 
 def test_kwin_rules_pin_the_xmb_and_search_overlays():

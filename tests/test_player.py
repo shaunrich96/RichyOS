@@ -99,3 +99,127 @@ def test_main_runs_rom_with_spaces_and_unicode(tmp_path, fakecore):
     rom.write_bytes(b"x")
     assert main(["--core", fakecore, str(rom), "--headless", "--frames", "3",
                  "--save-dir", str(tmp_path / "s"), "--system-dir", str(tmp_path / "y")]) == 0
+
+
+def _pad_event(button):
+    import sdl2
+    ev = sdl2.SDL_Event()
+    ev.type = sdl2.SDL_CONTROLLERBUTTONDOWN
+    ev.cbutton.button = button
+    ev.cbutton.which = 7
+    sdl2.SDL_PushEvent(ev)
+
+
+def test_pad_hotkeys_map_guide_and_select_combos():
+    import sdl2
+    from richy.player.inputs import pad_hotkey
+    b = sdl2
+    assert pad_hotkey(b.SDL_CONTROLLER_BUTTON_GUIDE, False) == "quit"
+    assert pad_hotkey(b.SDL_CONTROLLER_BUTTON_START, True) == "quit"
+    assert pad_hotkey(b.SDL_CONTROLLER_BUTTON_START, False) is None       # plain Start is the game's Start
+    assert pad_hotkey(b.SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, True) == "save"
+    assert pad_hotkey(b.SDL_CONTROLLER_BUTTON_LEFTSHOULDER, True) == "load"
+    assert pad_hotkey(b.SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, False) is None
+
+
+def test_a_controller_can_quit_the_player_with_guide(tmp_path, fakecore):
+    import sdl2
+    p, _ = make(tmp_path, fakecore)
+    p.open()
+    _pad_event(sdl2.SDL_CONTROLLER_BUTTON_GUIDE)
+    assert p.step() is False
+    p.close()
+
+
+def test_a_controller_can_save_load_and_quit_with_select_combos(tmp_path, fakecore):
+    import sdl2
+    p, _ = make(tmp_path, fakecore)
+    p.open()
+    p.inputs.back_held = lambda which: True          # Select/Back is held on the pad
+    p.step()
+    _pad_event(sdl2.SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
+    p.step()
+    assert p._state_file().exists()
+    _pad_event(sdl2.SDL_CONTROLLER_BUTTON_START)
+    assert p.step() is False
+    p.close()
+
+
+def test_a_corrupt_zip_is_a_readable_message_not_a_traceback(tmp_path, fakecore, capsys):
+    z = tmp_path / "broken game.zip"
+    z.write_bytes(b"this is not a zip file")
+    rc = main(["--core", fakecore, str(z), "--headless", "--frames", "1", "--save-dir", str(tmp_path / "s")])
+    err = capsys.readouterr().err
+    assert rc != 0 and "broken game.zip" in err and "Traceback" not in err
+
+
+def test_an_unreadable_rom_is_a_readable_message(tmp_path, fakecore, capsys, monkeypatch):
+    from pathlib import Path
+    rom = tmp_path / "locked.fake"
+    rom.write_bytes(b"x")
+
+    def deny(self):
+        raise PermissionError(13, "Permission denied", str(self))
+    monkeypatch.setattr(Path, "read_bytes", deny)
+    rc = main(["--core", fakecore, str(rom), "--headless", "--frames", "1", "--save-dir", str(tmp_path / "s")])
+    assert rc != 0 and "locked.fake" in capsys.readouterr().err
+
+
+def test_a_zipped_disc_image_is_extracted_whole_so_its_cue_sheet_finds_its_tracks(tmp_path, fakecore):
+    z = tmp_path / "disc.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("disc.fake", b"Z")
+        zf.writestr("disc (Track 01).bin", b"track")
+    p = Player(fakecore, str(z), headless=True, capture=True, save_dir=tmp_path / "s", system_dir=tmp_path / "y")
+    p.open()
+    assert sorted(f.name for f in p._tmpdir.iterdir()) == ["disc (Track 01).bin", "disc.fake"]
+    p.close()
+
+
+def test_a_rom_that_fails_to_open_leaves_no_temp_folder_behind(tmp_path, fakecore, monkeypatch):
+    import tempfile
+    from richy.player.core import PlayerError
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    z = tmp_path / "game.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("game.fake", b"x")
+    p = Player(fakecore, str(z), headless=True, save_dir=tmp_path / "s", system_dir=tmp_path / "y")
+
+    def no_window(av):
+        raise PlayerError("cannot create a window", 3)
+    monkeypatch.setattr(p, "_open_window", no_window)
+    with pytest.raises(PlayerError):
+        p.run()
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+def test_saves_of_different_systems_with_the_same_game_name_do_not_overwrite_each_other(tmp_path, fakecore):
+    nes, gb = tmp_path / "nes" / "Tetris.fake", tmp_path / "gb" / "Tetris.fake"
+    for rom in (nes, gb):
+        rom.parent.mkdir()
+        rom.write_bytes(b"x")
+    saves = tmp_path / "saves"
+    Player(fakecore, str(nes), headless=True, max_frames=7, save_dir=saves, system_dir=tmp_path / "y",
+           system="nes").run()
+    Player(fakecore, str(gb), headless=True, max_frames=5, save_dir=saves, system_dir=tmp_path / "y",
+           system="gb").run()
+    assert (saves / "nes/Tetris.srm").read_bytes()[0] == 7        # the Game Boy run did not load or replace it
+    assert (saves / "gb/Tetris.srm").read_bytes()[0] == 5
+
+
+def test_a_failed_sram_write_keeps_the_previous_save(tmp_path, fakecore, monkeypatch):
+    import os
+    p, _ = make(tmp_path, fakecore, max_frames=3)
+    (tmp_path / "saves").mkdir()
+    (tmp_path / "saves" / "a.srm").write_bytes(b"GOOD" * 256)
+    p.open()
+    p.step()
+    monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        p._write_sram()
+    assert (tmp_path / "saves" / "a.srm").read_bytes() == b"GOOD" * 256
+    assert not list((tmp_path / "saves").glob("*.tmp"))
+    monkeypatch.undo()
+    p.close()

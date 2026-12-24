@@ -206,6 +206,22 @@ def test_sorting_by_size_from_the_header(ctx):
     assert ctx.host.sortReverse is True
 
 
+def test_the_selection_is_dropped_when_the_listing_is_reordered_so_delete_cannot_hit_another_file(ctx):
+    # the selection is a set of row numbers: after a re-sort the same row numbers are different files
+    key(ctx, Qt.Key.Key_Down)
+    key(ctx, Qt.Key.Key_Space)
+    assert len(selection(ctx)) == 1
+    chosen = names(ctx)[selection(ctx)[0]]
+    ctx.host.setSort("size")
+    _settle(100)
+    assert selection(ctx) == []
+    ctx.host.setSort("name")
+    key(ctx, Qt.Key.Key_Space)
+    key(ctx, Qt.Key.Key_H, CTRL)                                  # hidden files appear: rows shift again
+    _settle(100)
+    assert selection(ctx) == [] and chosen in names(ctx)
+
+
 def test_unreadable_or_missing_places_report_instead_of_navigating(ctx):
     here = ctx.host.path
     ctx.host.go(str(Path(here) / "nope"))

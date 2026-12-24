@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -116,8 +117,10 @@ def aur_outdated(installed: dict, fetch, newer) -> list:
 
 
 def installed_aur(run) -> dict:
-    wanted = {a.ref for a in apps.aur_apps()}
-    _, out = run(["pacman", "-Qm"])
+    """The AUR apps that are installed. Asked by name: our own [richy] repo carries them, so `pacman -Qm`
+    (packages missing from every sync database) would never list them."""
+    wanted = sorted(a.ref for a in apps.aur_apps())
+    _, out = run(["pacman", "-Q", *wanted])        # prints the installed ones even when another is missing
     pairs = (l.split() for l in out.splitlines() if l.strip())
     return {p[0]: p[1] for p in pairs if len(p) >= 2 and p[0] in wanted}
 
@@ -133,6 +136,15 @@ def summarize(report: dict) -> str:
     if report["aur"]:
         parts.append("AUR: " + ", ".join(f"{n} {old} → {new}" for n, old, new in report["aur"]))
     return "; ".join(parts)
+
+
+def interactive_run(argv) -> tuple:
+    """Run a command on the user's terminal (output and questions visible); returns (exit code, "")."""
+    try:
+        return subprocess.run(list(argv)).returncode, ""
+    except OSError as e:
+        print(f"richy-update: {e}")
+        return 127, ""
 
 
 class _DryRun:
@@ -158,13 +170,18 @@ def main(argv=None) -> int:
     elif args.action == "apps":
         rc = auto(run, Config(auto_flatpak=True, auto_system=False))
     elif args.action == "system":
-        rc, _ = run(["pacman", "-Syu"])
+        rc, _ = (run if args.dry_run else interactive_run)(["pacman", "-Syu"])
     elif args.action == "aur":
         helper = next((h for h in ("paru", "yay") if default_run(["which", h])[0] == 0), None)
         if not helper and not args.dry_run:
-            print("Install paru or yay to update AUR apps (SimpMusic, Waydroid).")
+            print("Install paru or yay to update AUR apps (SimpMusic).")
             return 1
-        rc, _ = run([helper or "paru", "-Sua"])
+        names = sorted(installed_aur(default_run))
+        if not names:
+            print("No AUR apps are installed.")
+        else:
+            # by name: `-Sua` skips packages that a sync database (our [richy] repo) also has
+            rc, _ = (run if args.dry_run else interactive_run)([helper or "paru", "-S", "--aur", "--needed", *names])
     elif args.action == "check":
         report = check_report(run, installed_aur(run), fetch_aur_versions, vercmp_newer)
         text = summarize(report)

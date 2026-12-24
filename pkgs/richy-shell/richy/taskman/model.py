@@ -98,6 +98,14 @@ _UNIT = re.compile(r"app-(.+?)\.(?:scope|service)$")
 _ESCAPE = re.compile(r"\\x([0-9a-fA-F]{2})")
 
 
+# The dock and the search window run as their own systemd units and everything they start lands in that same unit.
+_LAUNCHER_PREFIXES = ("richy-xmb", "richy-search")
+
+
+def is_launcher(app_id) -> bool:
+    return bool(app_id) and app_id.startswith(_LAUNCHER_PREFIXES)
+
+
 def scope_app_id(cgroup: str):
     """Application id from a /proc/<pid>/cgroup text such as ``0::/.../app-flatpak-org.foo.Bar-123.scope``."""
     for line in (cgroup or "").splitlines():
@@ -187,6 +195,8 @@ def group_apps(procs, entries: dict) -> list:
     def own_app(p: Proc):
         if p.pid not in own:
             app = scope_app_id(p.cgroup)
+            if is_launcher(app):               # that unit also holds what the launcher started: go by executable
+                app = None
             if not app:
                 for n in _executable_names(p):
                     app = by_exec.get(n) or by_exec.get(n.casefold())
@@ -201,6 +211,9 @@ def group_apps(procs, entries: dict) -> list:
         while cur is not None and cur.pid not in seen:           # inherit from the nearest ancestor with an app
             seen.add(cur.pid)
             app = own_app(cur)
+            if is_launcher(app) and cur is not p:     # what the dock starts is not part of the dock
+                app = None
+                break
             if app:
                 break
             cur = by_pid.get(cur.ppid)
@@ -220,7 +233,9 @@ def group_apps(procs, entries: dict) -> list:
 # ---- ending tasks -------------------------------------------------------------------------------
 _PROTECTED_NAMES = {"kwin_wayland", "kwin_x11", "plasmashell", "dbus-daemon", "dbus-broker", "dbus-broker-launch",
                     "pipewire", "pipewire-pulse", "wireplumber", "xwayland", "kded6", "polkitd", "networkmanager",
-                    "upowerd", "bluetoothd", "udisksd", "wpa_supplicant", "iwd"}
+                    "upowerd", "bluetoothd", "udisksd", "wpa_supplicant", "iwd",
+                    "kwin_wayland_wrapper", "startplasma-wayland", "startplasma-x11", "plasma_session", "ksmserver",
+                    "kglobalacceld", "plasma-ksplash"}
 _PROTECTED_PREFIXES = ("systemd", "sddm")
 
 

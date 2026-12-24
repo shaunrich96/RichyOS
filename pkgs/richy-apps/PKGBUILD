@@ -9,8 +9,8 @@ arch=(any)
 url='https://example.invalid/richy-os'
 license=('GPL-3.0-or-later')
 depends=(richy-shell flatpak pacman-contrib steam waydroid simpmusic-bin
-         xdg-desktop-portal-kde xdg-desktop-portal-gtk pipewire pipewire-pulse libnotify polkit)
-optdepends=('paru: lets `richy-update aur` upgrade SimpMusic and other AUR apps (paru-bin on the AUR)')
+         xdg-desktop-portal-kde xdg-desktop-portal-gtk pipewire pipewire-pulse libnotify polkit
+         paru-bin)   # `richy-update aur` upgrades SimpMusic and other AUR apps with it
 install=richy-apps.install
 
 package() {

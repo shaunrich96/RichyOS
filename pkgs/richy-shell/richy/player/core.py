@@ -2,20 +2,33 @@
 from __future__ import annotations
 
 import ctypes as C
+import os
 import shutil
 import sys
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 import sdl2
 
 from . import libretro as L
 from .audio import Audio
-from .inputs import Inputs
+from .inputs import Inputs, pad_hotkey
 from .glpath import GLPresenter, set_context_attributes
 from .video import SoftwarePresenter
+
+
+def _atomic_write(path: Path, data: bytes):
+    """Write beside the file and rename over it, so a crash or a full disk never leaves a truncated save."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 class PlayerError(Exception):
@@ -94,10 +107,11 @@ class Core:
 
 class Player:
     def __init__(self, core_path, rom_path, *, headless=False, max_frames=None, fullscreen=False,
-                 save_dir=None, system_dir=None, capture=False, achievements=None):
+                 save_dir=None, system_dir=None, capture=False, achievements=None, system=None):
         self.core_path, self.rom_path = Path(core_path), Path(rom_path)
         self.headless, self.max_frames, self.fullscreen, self.capture = headless, max_frames, fullscreen, capture
-        self.save_dir = Path(save_dir or Path.home() / "Games/Saves")
+        # one folder per system: nes/Tetris and gb/Tetris must not share (and overwrite) one Tetris.srm
+        self.save_dir = Path(save_dir or Path.home() / "Games/Saves") / (system or "")
         self.system_dir = Path(system_dir or Path.home() / "Games/BIOS")
         self.frames = 0
         self.quit = False
@@ -244,18 +258,21 @@ class Player:
     def _prepare_rom(self):
         """Returns (path, data|None).  Extracts zips for cores that cannot read them."""
         path = self.rom_path
-        if path.suffix.lower() == ".zip" and "zip" not in self.core.valid_extensions:
-            self._tmpdir = Path(tempfile.mkdtemp(prefix="richy-"))
-            with zipfile.ZipFile(path) as zf:
-                names = [n for n in zf.namelist() if not n.endswith("/")]
-                pick = next((n for n in names if Path(n).suffix.lstrip(".").lower() in self.core.valid_extensions),
-                            names[0] if names else None)
-                if pick is None:
-                    raise PlayerError(f"{path.name} is an empty zip file")
-                target = self._tmpdir / Path(pick).name
-                target.write_bytes(zf.read(pick))
-            path = target
-        data = None if self.core.info.need_fullpath else path.read_bytes()
+        try:
+            if path.suffix.lower() == ".zip" and "zip" not in self.core.valid_extensions:
+                self._tmpdir = Path(tempfile.mkdtemp(prefix="richy-"))
+                with zipfile.ZipFile(path) as zf:
+                    names = [n for n in zf.namelist() if not n.endswith("/")]
+                    pick = next((n for n in names if Path(n).suffix.lstrip(".").lower() in self.core.valid_extensions),
+                                names[0] if names else None)
+                    if pick is None:
+                        raise PlayerError(f"{path.name} is an empty zip file")
+                    zf.extractall(self._tmpdir)       # all of it: a .cue sheet needs its tracks beside it
+                path = self._tmpdir / pick
+            data = None if self.core.info.need_fullpath else path.read_bytes()
+        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, OSError) as e:
+            raise PlayerError(f"{self.rom_path.name} could not be read ({e}). "
+                              "The file may be damaged, password-protected or unreadable.")
         return path, data
 
     def _sram_file(self):
@@ -336,6 +353,14 @@ class Player:
                 self.inputs.add_controller(event.cdevice.which)
             elif t == sdl2.SDL_CONTROLLERDEVICEREMOVED:
                 self.inputs.remove_controller(event.cdevice.which)
+            elif t == sdl2.SDL_CONTROLLERBUTTONDOWN:
+                action = pad_hotkey(event.cbutton.button, self.inputs.back_held(event.cbutton.which))
+                if action == "quit":
+                    self.quit = True
+                elif action == "save":
+                    self.save_state_file()
+                elif action == "load":
+                    self.load_state_file()
             elif t == sdl2.SDL_KEYDOWN and not event.key.repeat:
                 key = event.key.keysym.sym
                 if key == sdl2.SDLK_ESCAPE:
@@ -357,7 +382,7 @@ class Player:
         data = self.core.save_state()
         if data:
             self.save_dir.mkdir(parents=True, exist_ok=True)
-            self._state_file().write_bytes(data)
+            _atomic_write(self._state_file(), data)
 
     def load_state_file(self):
         f = self._state_file()
@@ -391,7 +416,7 @@ class Player:
         data = self.core.sram()
         if data:
             self.save_dir.mkdir(parents=True, exist_ok=True)
-            self._sram_file().write_bytes(data)
+            _atomic_write(self._sram_file(), data)
 
     def close(self):
         if self.core is None:
@@ -417,7 +442,12 @@ class Player:
             self.core = None
 
     def run(self) -> int:
-        self.open()
+        try:
+            self.open()
+        except BaseException:
+            if self._tmpdir:                       # a ROM that fails to open must not leave its unpacked copy behind
+                shutil.rmtree(self._tmpdir, ignore_errors=True)
+            raise
         try:
             while self.step() and (self.max_frames is None or self.frames < self.max_frames):
                 pass

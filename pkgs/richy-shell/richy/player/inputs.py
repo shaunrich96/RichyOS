@@ -26,6 +26,16 @@ _PAD = {
 _DEAD, _STICK_DPAD = 4000, 16000
 
 
+def pad_hotkey(button: int, back_held: bool):
+    """Controller shortcuts while a game runs: Guide, or Select+Start, quits; Select+R1 saves a state; Select+L1 loads."""
+    if button == sdl2.SDL_CONTROLLER_BUTTON_GUIDE:
+        return "quit"
+    if back_held:
+        return {sdl2.SDL_CONTROLLER_BUTTON_START: "quit", sdl2.SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: "save",
+                sdl2.SDL_CONTROLLER_BUTTON_LEFTSHOULDER: "load"}.get(button)
+    return None
+
+
 class Inputs:
     def __init__(self):
         self.pad = [False] * 16
@@ -51,6 +61,10 @@ class Inputs:
         c = self.controllers.pop(instance_id, None)
         if c:
             sdl2.SDL_GameControllerClose(c)
+
+    def back_held(self, instance_id: int) -> bool:
+        c = self.controllers.get(instance_id)
+        return bool(c and sdl2.SDL_GameControllerGetButton(c, sdl2.SDL_CONTROLLER_BUTTON_BACK))
 
     def poll(self):
         keys = sdl2.SDL_GetKeyboardState(None)

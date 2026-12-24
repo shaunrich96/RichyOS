@@ -132,6 +132,37 @@ def test_main_dry_run_prints_the_plan_without_running_anything(capsys):
     assert ["flatpak", "update", "--system", "-y", "--noninteractive"] in plan
 
 
+def test_installed_aur_apps_are_found_even_though_they_come_from_our_own_repo():
+    # simpmusic-bin is built into the local [richy] repo, so `pacman -Qm` (packages in no sync database) never lists it
+    def run(argv):
+        if argv == ["pacman", "-Qm"]:
+            return 0, ""
+        if argv[:2] == ["pacman", "-Q"] and "simpmusic-bin" in argv:
+            return 0, "simpmusic-bin 1.2.3-1\n"
+        return 1, ""
+    assert updater.installed_aur(run) == {"simpmusic-bin": "1.2.3-1"}
+
+
+def test_aur_action_upgrades_the_installed_aur_apps_by_name(monkeypatch, capsys):
+    # `paru -Sua` skips packages that a sync database (our [richy] repo) also carries, so SimpMusic would never update
+    monkeypatch.setattr(updater, "installed_aur", lambda run: {"simpmusic-bin": "1.2.3-1"})
+    assert updater.main(["aur", "--dry-run"]) == 0
+    plan = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert plan == [["paru", "-S", "--aur", "--needed", "simpmusic-bin"]]
+
+
+def test_system_update_shows_pacmans_output_and_questions(tmp_path, monkeypatch, capfd):
+    # output captured instead of shown makes `sudo richy-update system` look hung at pacman's [Y/n]
+    stub = tmp_path / "bin/pacman"
+    stub.parent.mkdir()
+    stub.write_text("#!/bin/sh\necho 'Proceed with installation? [Y/n]'\necho 'error: boom' >&2\nexit 3\n")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub.parent}:/usr/bin:/bin")
+    assert updater.main(["system"]) == 3
+    seen = capfd.readouterr()
+    assert "Proceed with installation? [Y/n]" in seen.out and "error: boom" in seen.err
+
+
 # ---- Android (Waydroid) -------------------------------------------------------------------------
 APP_LIST = "Name: Files\npackageName: com.android.documentsui\ncategories:\nName: Calc\npackageName: com.android.calculator2\n"
 

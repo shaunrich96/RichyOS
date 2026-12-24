@@ -71,6 +71,26 @@ def test_live_user_exists_passwordless_in_wheel(tmp_path, fake_releng):
     assert "root:x:0:0" in (e / "passwd").read_text()                  # releng's root kept
 
 
+def test_live_user_gets_its_groups_even_when_releng_ships_no_group_file(tmp_path, fake_releng):
+    # a lone airootfs/etc/group would REPLACE the system's group file (dropping wheel, video, ...) and the append
+    # to wheel would silently do nothing, so the live user would have no sudo: sysusers.d adds the memberships at boot
+    (fake_releng / "airootfs/etc/group").unlink()
+    (fake_releng / "airootfs/etc/gshadow").unlink()
+    p = make_profile(tmp_path, fake_releng)
+    e = p / "airootfs/etc"
+    assert not (e / "group").exists() and not (e / "gshadow").exists()
+    su = (e / "sysusers.d/richy-live.conf").read_text().splitlines()
+    assert "g richy 1000" in su
+    for g in ("wheel", "video", "audio", "input"):
+        assert f"m richy {g}" in su, g
+
+
+def test_sysusers_adds_the_memberships_when_releng_does_ship_group_files_too(tmp_path, fake_releng):
+    p = make_profile(tmp_path, fake_releng)
+    su = (p / "airootfs/etc/sysusers.d/richy-live.conf").read_text()
+    assert "m richy wheel" in su and "g richy 1000" in su
+
+
 def test_services_enabled_and_conflicting_ones_removed(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
     s = p / "airootfs/etc/systemd/system"
@@ -131,3 +151,32 @@ def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
 def test_finish_install_refuses_a_target_that_is_not_an_installed_system(tmp_path):
     r = subprocess.run(["bash", str(FINISH), str(tmp_path)], capture_output=True, text=True)
     assert r.returncode != 0 and "os-release" in r.stderr
+
+
+def test_finish_install_gives_users_created_before_it_the_desktop_files_without_overwriting_theirs(tmp_path):
+    # archinstall makes the user first, so /etc/skel (which richy-desktop fills afterwards) never reaches them:
+    # without these files Meta+Space, Meta+X, Meta+E and the dock's window rule do nothing on the installed system
+    target, repo, bin_ = tmp_path / "mnt", tmp_path / "repo", tmp_path / "bin"
+    (target / "etc/skel/.config").mkdir(parents=True)
+    (target / "etc/skel/.icons/default").mkdir(parents=True)
+    (target / "etc/os-release").write_text("ID=arch\n")
+    (target / "etc/pacman.conf").write_text("[options]\n")
+    for rel, text in ((".config/kwinrulesrc", "rules"), (".config/kglobalshortcutsrc", "keys"),
+                      (".config/kcminputrc", "mouse"), (".icons/default/index.theme", "[Icon Theme]\nInherits=macOS\n")):
+        (target / "etc/skel" / rel).write_text(text)
+    (target / "home/alice/.config").mkdir(parents=True)
+    (target / "home/alice/.config/kcminputrc").write_text("mine")
+    repo.mkdir()
+    (repo / "richy.db.tar.zst").write_bytes(b"db")
+    bin_.mkdir()
+    stub = bin_ / "arch-chroot"
+    stub.write_text("#!/usr/bin/env bash\n")
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "RICHY_REPO_SRC": str(repo)}
+    r = subprocess.run(["bash", str(FINISH), str(target)], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    home = target / "home/alice"
+    assert (home / ".config/kwinrulesrc").read_text() == "rules"
+    assert (home / ".config/kglobalshortcutsrc").read_text() == "keys"
+    assert (home / ".icons/default/index.theme").read_text().count("Inherits=macOS") == 1
+    assert (home / ".config/kcminputrc").read_text() == "mine"           # their own file is never replaced

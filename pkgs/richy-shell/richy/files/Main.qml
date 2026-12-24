@@ -80,7 +80,7 @@ Window {
     onVisibleChanged: if (visible) refocus()
     Connections { target: host; function onPathChanged() { win.selection = []; win.cur = host.focusIndex() } }
     Connections { target: host; function onEmptyTrashRequested() { win.openPrompt("empty", "Empty the trash?", "", -1) } }
-    Connections { target: host; function onChanged() { win.clampCur() } }
+    Connections { target: host; function onChanged() { win.selection = []; win.clampCur() } }   // rows are indices: a reorder would point them at other files
 
     Item {
         id: keys

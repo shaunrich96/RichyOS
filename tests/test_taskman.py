@@ -115,6 +115,22 @@ def test_group_apps_sorts_busiest_first_and_names_unknown_scopes_by_their_id(tmp
     assert groups[0].name == "org.example.Thing"
 
 
+def test_apps_started_from_the_dock_are_not_swallowed_into_the_dock_group(tmp_path):
+    # children of the dock inherit its systemd unit: ending "RichyOS XMB" must not close Firefox and every game with it
+    write_desktop(tmp_path, "richy-xmb.desktop", "RichyOS XMB", "richy-xmb", "richy-logo")
+    entries = entries_for(tmp_path)
+    dock = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-richy\\x2dxmb@autostart.service"
+    procs = [
+        P(10, 1, "python3", cmd=["python3", "/usr/bin/richy-xmb"], cgroup=dock),
+        P(11, 10, "firefox", cgroup=dock),
+        P(12, 10, "some-game", cgroup=dock),              # unknown program started from the dock
+    ]
+    groups = {g.id: g for g in model.group_apps(procs, entries)}
+    assert sorted(groups["richy-xmb"].pids) == [10]
+    assert sorted(groups["firefox"].pids) == [11]
+    assert all(12 not in g.pids for g in groups.values())
+
+
 def test_group_apps_tolerates_a_parent_cycle(tmp_path):
     entries = entries_for(tmp_path)
     procs = [P(1, 2, "a"), P(2, 1, "b")]
@@ -300,3 +316,10 @@ def test_hottest_temperature_prefers_cpu_sensors():
     assert {"label": "coretemp Package id 0", "current": 58.0} in flat
     assert model.cpu_temp(flat) == 58.0
     assert model.cpu_temp([]) is None
+
+
+@pytest.mark.parametrize("name", ["kwin_wayland_wrapper", "startplasma-wayland", "plasma_session", "ksmserver",
+                                  "kglobalacceld", "plasma-ksplash", "Xwayland"])
+def test_the_desktop_session_processes_are_protected_too(name):
+    p = P(4321, 1000, name)
+    assert model.protected_reason(p)

@@ -30,7 +30,7 @@ def main(argv=None) -> int:
         hook = achievements.player_hook(args.rom, args.system) if args.system else None
         return Player(args.core, args.rom, headless=args.headless, max_frames=args.frames,
                       fullscreen=args.fullscreen, save_dir=args.save_dir, system_dir=args.system_dir,
-                      achievements=hook).run()
+                      achievements=hook, system=args.system).run()
     except PlayerError as e:
         report_error(str(e))
         return e.code

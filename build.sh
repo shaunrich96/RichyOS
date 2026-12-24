@@ -34,6 +34,7 @@ enable_unit() {   # enable_unit <unit> <wants-dir under etc/systemd/system>
 }
 
 add_to_group() {  # add_to_group <group> <member> : only if the group exists in airootfs/etc/group
+  [ -f "$airootfs/etc/group" ] || return 0
   awk -F: -v OFS=: -v g="$1" -v m="$2" '$1==g { $4 = ($4=="" ? m : $4 "," m) } { print }' \
     "$airootfs/etc/group" > "$airootfs/etc/group.new" && mv "$airootfs/etc/group.new" "$airootfs/etc/group"
 }
@@ -85,9 +86,14 @@ PERMS
   # live user (passwordless, sudo via wheel)
   echo "richy:x:1000:1000:RichyOS live user:/home/richy:/bin/bash" >> "$airootfs/etc/passwd"
   echo "richy::14871::::::" >> "$airootfs/etc/shadow"
-  echo "richy:x:1000:" >> "$airootfs/etc/group"
-  echo "richy:!::" >> "$airootfs/etc/gshadow"
+  # Only edit group/gshadow when the releng profile ships them: a group file made here would replace the system's
+  # own (no wheel, no video) and the adds below would do nothing. sysusers.d sets the memberships at boot either way.
+  if [ -f "$airootfs/etc/group" ]; then echo "richy:x:1000:" >> "$airootfs/etc/group"; fi
+  if [ -f "$airootfs/etc/gshadow" ]; then echo "richy:!::" >> "$airootfs/etc/gshadow"; fi
   for g in wheel video audio input; do add_to_group "$g" richy; done
+  mkdir -p "$airootfs/etc/sysusers.d"
+  { echo "g richy 1000"; for g in wheel video audio input; do echo "m richy $g"; done; } \
+    > "$airootfs/etc/sysusers.d/richy-live.conf"
   mkdir -p "$airootfs/etc/sudoers.d" "$airootfs/etc/tmpfiles.d" "$airootfs/etc/sddm.conf.d"
   echo '%wheel ALL=(ALL:ALL) NOPASSWD: ALL' > "$airootfs/etc/sudoers.d/10-richy-wheel"
   # home is built from /etc/skel at boot, so the packaged skel files (kwin rule, shortcut, cursor) land in it

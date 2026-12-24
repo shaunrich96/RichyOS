@@ -15,7 +15,7 @@ a GPU or a controller, so it was never booted. Read [Untested here](#untested-he
 | Desktop | Plasma 6 (Wayland), WhiteSur look + `RichyNeon` colour scheme (near-black, `#00e5ff` accent), traffic-light buttons on the left, top bar with menu/tray/clock, desktop clock. Orbitron (titles, clock) + Exo 2 (UI). Black macOS cursor (`apple_cursor`) |
 | XMB | Dock at the bottom with icon magnification. Click an icon = XMB-style list. `Meta+X` (or tap Guide/Back on a pad) = full-screen XMB. Categories: Games (Steam), Windows, Retro, Apps, Settings, Power, Running |
 | Search | Spotlight-style overlay: apps, games, ROMs, files, settings, power, calculator, web. `Meta+Space` or the pad's Menu/Options/Start button |
-| Windows | `richy-run` + umu-launcher + Proton-GE, one Wine prefix per program; `.exe`/`.msi` registered with MIME and binfmt, so double-click or `./setup.exe` |
+| Windows | `richy-run` + umu-launcher + Proton-GE, one Wine prefix per program name (so two different `setup.exe` files share one); `.exe`/`.msi` registered with MIME and binfmt, so double-click or `./setup.exe` |
 | Retro, own player | NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Genesis, N64, PS1 |
 | Retro, standalone | PS2 (PCSX2), PSP (PPSSPP), PS Vita (Vita3K, experimental), GameCube + Wii (Dolphin), original Xbox (xemu) |
 | Stores and apps | Steam, Epic Games (via Heroic), Discord (voice + screen share), VLC, qBittorrent, SimpMusic, Chiaki (PS4/PS5 Remote Play). Auto-updating, see [Apps and updates](#apps-and-updates) |
@@ -93,6 +93,8 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
 - **GameCube / Wii**: `.iso .gcm .gcz .ciso .tgc .rvz .wbfs .wia .wad` through Dolphin. **Xbox 360 is not supported** (no usable emulator).
 - **Vita**: install the game once in Vita3K (`.vpk`/`.zip`/`.pkg` open its installer, firmware needed); it then shows in the XMB.
 - **Built-in player keys**: Esc quit, F5 save state, F7 load state, F11 fullscreen; keyboard: arrows, Z/X/A/S, Q/W/E/R, Enter, Right-Shift.
+  On a pad: **Guide**, or **Select/Back + Start**, quits; **Select + R1** saves a state, **Select + L1** loads it.
+  One player only (every pad drives player 1). Saves live in `~/Games/Saves/<system>/`.
 - **Windows programs**: double-click the `.exe`/`.msi`; or XMB → Settings → Run Windows Program.
 
 ### Apps and updates
@@ -103,7 +105,9 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
   (this is not PlayStation Plus cloud streaming).
 - A system timer (`richy-update.timer`, 3 minutes after boot and daily) installs and updates the **Flatpak** apps on its own.
   Arch base-system upgrades are **off by default** (a surprise upgrade can break a working setup): you get a notification,
-  then run `sudo richy-update system` when you are ready. SimpMusic updates are announced, then `richy-update aur`.
+  then run `sudo richy-update system` when you are ready. SimpMusic updates are announced, then `richy-update aur` (it upgrades
+  the installed AUR apps by name; the other AUR-built packages in the image's `[richy]` repo, such as PCSX2, Vita3K and
+  `python-pysdl2`, stay at the version the image was built with until you rebuild it).
   `/etc/richy/update.conf` has `AUTO_FLATPAK` and `AUTO_SYSTEM`.
 
 ### Android apps
@@ -147,24 +151,26 @@ AUR: `pcsx2`, `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, 
 
 ## Tested here
 
-`./venv/bin/python -m pytest` (445 tests): system detection, library scanning, ROM and Windows launchers (command
+`./venv/bin/python -m pytest` (476 tests): system detection, library scanning, ROM and Windows launchers (command
 construction), the built-in player against a fake libretro core (software and OpenGL paths, audio, saves, input), the XMB,
 Search, task manager and file manager QML rendered offscreen and driven by keyboard events, the controller-to-mouse logic,
 the Discord presence daemon against a fake Discord socket, the RetroAchievements chain (login, game hash, unlock, award,
 mastery) against a fake server with the real compiled `rcheevos`, the task manager on real processes (sampling, CPU, ending,
 force-killing, protection), the file manager on real temporary folders (copy/move/trash/restore), the update planner,
 packaging (`package()` of each PKGBUILD run against the tree), shellcheck on every script, and the ISO profile assembly
-against a fake releng tree.
+against a **made-up releng tree** (not archiso's real profile: its real file set was not available here, so the live user's
+groups are also set through `sysusers.d`).
 
 ## Untested here
 
 Everything below needs a real Arch machine and hardware, and none of it has run:
 
-- Booting the ISO; `mkarchiso`; `makepkg` of any package; the AUR packages building; the image's `pacman.conf` ordering.
+- Booting the ISO; `mkarchiso`; the live user's `sudo` and groups at boot (`sysusers.d` plus the group file edit); `makepkg` of any package; the AUR packages building; the image's `pacman.conf` ordering.
 - `customize_airootfs.sh` is gone upstream, so users/services/home are done with files and symlinks.
 - Real libretro cores driven by our player, including OpenGL for N64/PS1-HW.
 - Command lines for PCSX2, PPSSPP, Vita3K (flags from forum reports), Dolphin and xemu; the xemu firmware autoconfiguration.
-- Plasma: panel script, first-login script, KWin rules, global shortcuts, `kdotool`, notification look.
+- Plasma: panel script, first-login script, KWin rules, global shortcuts (copied into existing users' homes by
+  `richy-finish-install`; users created later get them from `/etc/skel`), `kdotool`, notification look.
 - Flatpak installs (the application ids are from memory), the update timer, Heroic, Discord voice and screen share, Chiaki.
 - Waydroid and the whole Android layer; Steam/Proton launching.
 - **Discord Rich Presence against the real Discord**, and **RetroAchievements against the real server** (only fakes were used);

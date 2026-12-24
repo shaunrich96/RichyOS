@@ -379,3 +379,21 @@ def test_player_command_line_asks_for_achievements_only_when_told_the_system(fak
               "--system-dir", str(tmp_path / "b")]
     assert player_main.main(common) == 0 and seen == []
     assert player_main.main(common + ["--system", "nes"]) == 0 and seen == [(str(rom), "nes")]
+
+
+def test_a_slow_request_does_not_keep_the_player_alive_after_it_quits(rcheevos_lib, tmp_path):
+    # pool threads are joined at interpreter exit: one slow server kept the player (and so the paused pad-mouse) up
+    import subprocess
+    import sys
+    rom = tmp_path / "x.sfc"
+    rom.write_bytes(b"\0" * 4096)
+    root = Path(__file__).parent.parent / "pkgs/richy-shell"
+    code = ("import sys, time\nsys.path.insert(0, %r)\nfrom richy import achievements as ra\n"
+            "def slow(url, post, ctype):\n    time.sleep(30)\n    return b'{}', 200\n"
+            "s = ra.Session(%r, lambda a, n: None, http=slow, notify=lambda t: None)\n"
+            "s.start('u', 'tok', 3, %r)\ntime.sleep(0.3)\ns.close()\nprint('closed', flush=True)\n"
+            % (str(root), rcheevos_lib, str(rom)))
+    t0 = __import__("time").monotonic()
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+    assert "closed" in out.stdout, out.stderr
+    assert __import__("time").monotonic() - t0 < 6

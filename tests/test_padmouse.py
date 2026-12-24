@@ -1,5 +1,5 @@
 import pytest
-from richy.padmouse import PadMouse, PadState, games_running, running_comms
+from richy.padmouse import GAME_COMMS, PadMouse, PadState, games_running, running_comms
 
 
 class Rec:
@@ -372,3 +372,36 @@ def test_sdl_names_are_layout_neutral_so_cross_and_circle_are_a_and_b(virtual_pa
     virtual_pad.press(0, False)
     virtual_pad.press(1)
     assert pads.read().buttons == {"b"}
+
+
+def test_pad_mouse_steps_aside_for_every_standalone_emulator_and_for_chiaki(tmp_path):
+    # in a Wii game B would otherwise send Esc, A Enter, Start would open Search and the right stick would move the pointer
+    from richy.romlaunch import build_command
+    for name in ("gamecube/Game.iso", "wii/Game.wbfs", "psp/Game.iso", "vita/Game.vpk"):
+        rom = tmp_path / "ROMs" / name
+        rom.parent.mkdir(parents=True, exist_ok=True)
+        rom.write_bytes(b"x")
+        cmd = build_command(rom)
+        assert cmd[0] in GAME_COMMS, (name, cmd[0])
+    assert games_running(["xemu"]) and games_running(["chiaki"]) and games_running(["dolphin-emu"])
+
+
+def test_the_daemon_dies_on_sigterm_instead_of_waiting_for_systemds_stop_timeout():
+    # SDL turns SIGTERM into an SDL_QUIT event that the pump discards, so logout/restart hung for 90 seconds
+    import signal
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).parent.parent / "pkgs/richy-shell"
+    code = ("import sys, time\nsys.path.insert(0, %r)\nfrom richy.padd import SdlPads\n"
+            "p = SdlPads()\nprint('ready', flush=True)\n"
+            "while True:\n    p.read()\n    time.sleep(0.02)\n" % str(root))
+    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=3) != 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
