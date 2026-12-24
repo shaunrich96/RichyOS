@@ -200,7 +200,7 @@ def answers(folder):
     config = {"archinstall-language": "English", "bootloader": "Systemd-boot",
               "bootloader_config": {"bootloader": "Systemd-boot", "uki": False, "removable": False},
               "disk_config": {"config_type": "default_layout", "device_modifications": [{"device": "/dev/vda", "wipe": True, "partitions": [
-                  partition("/boot", "fat32", 1, 1024, ["boot"]), partition("/", "ext4", 1025, 60000, [])]}]},
+                  partition("/boot", "fat32", 1, 1024, ["boot", "esp"]), partition("/", "ext4", 1025, 60000, [])]}]},
               "hostname": "richytest", "kernels": ["linux"], "network_config": {"type": "nm"}, "ntp": True, "packages": [],
               "locale_config": {"kb_layout": "us", "sys_enc": "UTF-8", "sys_lang": "en_US"},
               "profile_config": {"profile": {"main": "Minimal", "details": [], "custom_settings": {}}, "gfx_driver": None, "greeter": None},
