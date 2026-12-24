@@ -640,9 +640,10 @@ class LibretroProvider(MetadataProvider):
     """The public box art collection of the libretro project: covers only, found by the ROM's file name.
 
     The pictures are named after the No-Intro and Redump lists ("Tetris (World) (Rev 1).png"), which most ROMs are too.  For
-    others the plain title is tried with the usual region tags.  Only the file name is ever sent."""
+    others the plain title is tried with the usual region tags.  Only the file name is ever sent.
+    Asked at the project's GitHub repositories, one per system: its own server, thumbnails.libretro.com, was empty in December 2026."""
 
-    BASE_URL = "https://thumbnails.libretro.com"
+    BASE_URL = "https://raw.githubusercontent.com/libretro-thumbnails"
     FOLDERS = {
         "nes": "Nintendo - Nintendo Entertainment System", "snes": "Nintendo - Super Nintendo Entertainment System",
         "gb": "Nintendo - Game Boy", "gbc": "Nintendo - Game Boy Color", "gba": "Nintendo - Game Boy Advance",
@@ -681,25 +682,35 @@ class LibretroProvider(MetadataProvider):
 
     async def search(self, query: str, system: str = "") -> List[GameMetadata]:
         from urllib.parse import quote
-        folder = self.FOLDERS.get(system.lower())
+        folder = self.FOLDERS.get(system.lower(), "").replace(" ", "_")
         if not folder:
             return []
         self.offline = False
-        for name in self.candidates(query):
-            url = f"{self.BASE_URL}/{quote(folder)}/Named_Boxarts/{quote(name)}.png"
+        base = f"{self.BASE_URL}/{quote(folder)}/HEAD/Named_Boxarts/"
 
-            async def _do_request():
-                async with self.session.head(url) as resp:
-                    if resp.status not in (200, 404):        # refused or broken: that says nothing about the game
-                        raise aiohttp.ClientError(f"the server answered {resp.status}")
-                    return resp.status == 200
+        async def picture_at(url, method="HEAD"):
+            """The address of the picture itself, or "" when there is none."""
+            async with self.session.request(method, url) as resp:
+                if resp.status not in (200, 404):        # refused or broken: that says nothing about the game
+                    raise aiohttp.ClientError(f"the server answered {resp.status}")
+                if resp.status == 404:
+                    return ""
+                if resp.headers.get("Content-Type", "").startswith("image/"):
+                    return url
+                if method == "HEAD":
+                    return await picture_at(url, "GET")
+                # One picture for several releases: the others are links, which arrive as text naming the real file.
+                target = (await resp.content.read(1000)).decode("utf-8", "replace").strip().rsplit("/", 1)[-1]
+                return base + quote(target) if target.endswith(".png") else ""
+
+        for name in self.candidates(query):
             await self._rate_limit()
             try:
-                found = await self._request_with_retry(_do_request)
+                url = await self._request_with_retry(picture_at, f"{base}{quote(name)}.png")
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 self.offline = True
                 return []
-            if found:
+            if url:
                 return [GameMetadata(source="libretro", source_id=f"{system}-{name}", name=name.split(" (")[0], cover_url=url,
                                      alternative_covers=[{"url": url, "source": "libretro"}])]
         return []

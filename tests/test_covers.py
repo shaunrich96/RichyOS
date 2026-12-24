@@ -39,6 +39,7 @@ def server(scraper, monkeypatch):
             srv.asked.append((self.command, path))
             body = srv.pictures.get(path)
             self.send_response(srv.broken or (200 if body else 404))
+            self.send_header("Content-Type", "image/png" if body and body.startswith(b"\x89PNG") else "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body or b"")))
             self.end_headers()
             if self.command == "GET" and body:
@@ -92,8 +93,8 @@ def test_covers_appear_on_the_dock_without_any_setup(scraper, server, tmp_path):
     rom(tmp_path, "gb", "Tetris (World) (Rev 1).gb")
     rom(tmp_path, "snes", "The Quiet Forge.sfc")
     rom(tmp_path, "nes", "My Homebrew.nes")
-    server.pictures = {"/Nintendo - Game Boy/Named_Boxarts/Tetris (World) (Rev 1).png": PNG,
-                       "/Nintendo - Super Nintendo Entertainment System/Named_Boxarts/Quiet Forge, The (USA).png": PNG}
+    server.pictures = {"/Nintendo_-_Game_Boy/HEAD/Named_Boxarts/Tetris (World) (Rev 1).png": PNG,
+                       "/Nintendo_-_Super_Nintendo_Entertainment_System/HEAD/Named_Boxarts/Quiet Forge, The (USA).png": PNG}
     assert auto(scraper) == 2
     covers = dock_covers()
     assert [t for t, c in covers.items() if c] and sum(bool(c) for c in covers.values()) == 2, covers
@@ -105,12 +106,20 @@ def test_covers_appear_on_the_dock_without_any_setup(scraper, server, tmp_path):
 def test_without_a_connection_nothing_is_written_off_as_missing(scraper, server, tmp_path, monkeypatch):
     monkeypatch.setattr(scraper.asyncio, "sleep", lambda s, _real=asyncio.sleep: _real(0))
     rom(tmp_path, "gb", "Tetris (World).gb")
-    server.pictures = {"/Nintendo - Game Boy/Named_Boxarts/Tetris (World).png": PNG}
+    server.pictures = {"/Nintendo_-_Game_Boy/HEAD/Named_Boxarts/Tetris (World).png": PNG}
     server.broken = 503
     assert auto(scraper) == 0
     assert json.loads((tmp_path / ".local/share/richyos/covers-missing.json").read_text()) == {}
     server.broken = 0
     assert auto(scraper) == 1
+
+
+def test_a_link_to_another_releases_picture_is_followed(scraper, server, tmp_path):
+    rom(tmp_path, "gb", "Tetris (Japan).gb")
+    folder = "/Nintendo_-_Game_Boy/HEAD/Named_Boxarts/"
+    server.pictures = {folder + "Tetris (Japan).png": b"Tetris (World).png", folder + "Tetris (World).png": PNG}
+    assert auto(scraper) == 1
+    assert [Path(c).read_bytes() for c in dock_covers().values()] == [PNG]
 
 
 def test_it_can_be_switched_off(scraper, server, tmp_path):
@@ -122,7 +131,7 @@ def test_details_that_came_without_a_picture_keep_their_text_and_gain_a_cover(sc
     path = rom(tmp_path, "gb", "Tetris (World).gb")
     cache = scraper.MetadataCache()
     cache.set(str(path), "", scraper.GameMetadata(source="igdb", source_id="7", name="Tetris", description="Falling blocks"))
-    server.pictures = {"/Nintendo - Game Boy/Named_Boxarts/Tetris (World).png": PNG}
+    server.pictures = {"/Nintendo_-_Game_Boy/HEAD/Named_Boxarts/Tetris (World).png": PNG}
     assert auto(scraper) == 1
     meta = cache.get(str(path))
     assert meta.description == "Falling blocks" and meta.source == "igdb" and Path(meta.local_cover).is_file()

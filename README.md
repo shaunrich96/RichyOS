@@ -111,7 +111,7 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
 
 ### Cover art
 Covers arrive by themselves. When the Retro list has games without one, the dock starts `richy-metadata auto` in the background, which
-looks them up in the libretro project's public box art collection (https://thumbnails.libretro.com, no account or key) and saves
+looks them up in the libretro project's public box art collection (https://github.com/libretro-thumbnails, no account or key) and saves
 them in `~/.local/share/richyos/`. They show up within a minute or two: in the dock's list, and large in the full-screen menu.
 - It goes by the ROM's file name, so names from the usual lists work best: `Tetris (World) (Rev 1).gb`. A plain title such as
   `Super Metroid.sfc` is tried with the common regions. A game nobody knows keeps the normal icon and is tried again after a week.
