@@ -690,7 +690,7 @@ class LibretroProvider(MetadataProvider):
 
             async def _do_request():
                 async with self.session.head(url) as resp:
-                    if resp.status >= 500:
+                    if resp.status not in (200, 404):        # refused or broken: that says nothing about the game
                         raise aiohttp.ClientError(f"the server answered {resp.status}")
                     return resp.status == 200
             await self._rate_limit()

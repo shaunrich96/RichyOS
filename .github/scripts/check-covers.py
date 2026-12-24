@@ -21,6 +21,26 @@ async def main():
             found = await provider.search(name, system)
             print(f"{system:9} {found[0].cover_url if found else 'NO ANSWER' if provider.offline else 'nothing for ' + name}")
             bad += not found
+    if bad:
+        await explain()
     return bad
+
+
+async def explain():
+    """What the servers answer, so that a failure can be told apart from a wrong name."""
+    folder, name = "Nintendo%20-%20Game%20Boy", "Tetris%20%28World%29%20%28Rev%201%29.png"
+    urls = [f"https://thumbnails.libretro.com/{folder}/Named_Boxarts/{name}", f"http://thumbnails.libretro.com/{folder}/Named_Boxarts/{name}",
+            f"https://thumbnails.libretro.com/{folder}/Named_Boxarts/", "https://thumbnails.libretro.com/",
+            f"https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy/master/Named_Boxarts/{name}"]
+    for agent in (None, "richy-metadata/1.0"):
+        async with scraper.aiohttp.ClientSession(headers={"User-Agent": agent} if agent else None) as session:
+            for url in urls:
+                for method in ("HEAD", "GET"):
+                    try:
+                        async with session.request(method, url) as r:
+                            body = await r.content.read(300)
+                            print(agent, method, url, r.status, dict(r.headers), body[:300], flush=True)
+                    except Exception as e:
+                        print(agent, method, url, repr(e), flush=True)
 
 sys.exit(1 if asyncio.run(main()) else 0)
