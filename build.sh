@@ -24,6 +24,16 @@ install_built() {  # install_built <package dir> : makepkg -s only finds depende
   sudo pacman -U --noconfirm --needed "${files[@]}"
 }
 
+import_keys() {  # import_keys <package dir> : makepkg checks a source's signature against the exact keys its recipe names, but
+                 # never fetches them. Only those keys are fetched, by their full fingerprint.
+  local key
+  while read -r key; do
+    gpg --list-keys "$key" >/dev/null 2>&1 && continue
+    if [ -f "$1/keys/pgp/$key.asc" ]; then gpg --import "$1/keys/pgp/$key.asc"; continue; fi
+    gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys "$key" || gpg --keyserver hkps://keys.openpgp.org --recv-keys "$key"
+  done < <(sed -nE 's/^[[:space:]]*validpgpkeys = ([0-9A-F]{40})$/\1/p' "$1/.SRCINFO" 2>/dev/null)
+}
+
 need_makepkg() {
   command -v makepkg >/dev/null || die "makepkg not found (run this on Arch Linux)"
   [ "$(id -u)" -ne 0 ] || die "run '$1' as a normal user, not root"
@@ -39,7 +49,7 @@ cmd_own() {
 
 cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or only the ones named, in the list's order
   need_makepkg aur
-  local want=" $* " name how
+  local want=" $* " name how extra
   for name in "$@"; do
     grep -qE "^$name([[:space:]]|\$)" "$here/iso/aur-packages.txt" || die "$name is not in iso/aur-packages.txt"
   done
@@ -48,6 +58,9 @@ cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or onl
     case "$name" in ''|'#'*) continue ;; esac
     if [ $# -gt 0 ] && [[ "$want" != *" $name "* ]]; then continue; fi
     [ -d "$build/aur/$name" ] || git clone "https://aur.archlinux.org/$name.git" "$build/aur/$name"
+    case "$how" in needs=*) IFS=, read -ra extra <<< "${how#needs=}"
+      sudo pacman -S --noconfirm --needed "${extra[@]}" ;; esac
+    import_keys "$build/aur/$name"
     ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
     if [ "$how" = install ]; then install_built "$build/aur/$name"; fi
   done 3< "$here/iso/aur-packages.txt"

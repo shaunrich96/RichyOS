@@ -213,6 +213,7 @@ def arch_tools(tmp_path, fake_releng):
                    'echo "$PKGDEST/$name-debug-1.pkg.tar.zst"; else cat >/dev/null; touch "$PKGDEST/$name-1.pkg.tar.zst" '
                    '"$PKGDEST/$name-debug-1.pkg.tar.zst"; echo "makepkg $name" >> "$LOG"; fi',
         "pacman": 'echo "pacman $*" >> "$LOG"',
+        "gpg": '[ "$1" = --list-keys ] && exit 2; echo "gpg $*" >> "$LOG"',
         "repo-add": 'touch "$1"; echo repo-add >> "$LOG"',
         "sudo": 'echo sudo >> "$LOG"; FAKE_UID=0 exec "$@"',
         "mkarchiso": 'work="$3"; [ -e "$work" ] && echo "stale work" >> "$LOG"; mkdir -p "$work"; echo mkarchiso >> "$LOG"',
@@ -257,6 +258,18 @@ def test_the_package_steps_can_run_apart(arch_tools):
     assert [l for l in log if l.startswith("makepkg")] == ["makepkg first", "makepkg second"]
     r, log = arch_tools("aur secon")
     assert r.returncode != 0 and "secon is not in" in r.stderr and not log
+
+
+def test_an_aur_recipe_gets_the_build_tools_and_signing_keys_it_needs(arch_tools):
+    (arch_tools.build.parent / "src/iso/aur-packages.txt").write_text("signed needs=tool-a,tool-b\n")
+    recipe = arch_tools.build / "aur/signed"
+    recipe.mkdir(parents=True)
+    key = "A" * 40
+    (recipe / ".SRCINFO").write_text(f"pkgbase = signed\n\tvalidpgpkeys = {key}\n")
+    r, log = arch_tools("aur")
+    assert r.returncode == 0, r.stderr
+    assert log == ["sudo", "pacman -S --noconfirm --needed tool-a tool-b",
+                   f"gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys {key}", "makepkg signed"]
 
 
 def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):
