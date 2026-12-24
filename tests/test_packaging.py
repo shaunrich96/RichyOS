@@ -90,6 +90,8 @@ def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
                 "usr/lib/udev/rules.d/71-richy-input.rules", "usr/lib/modules-load.d/richy-uinput.conf",
                 "usr/bin/richy-presence", "usr/lib/systemd/user/richy-presence.service",
                 "usr/lib/richy/richy/presence.py",
+                "usr/bin/richy-sounds", "usr/share/sounds/Richy/index.theme", "usr/share/sounds/Richy/stereo/richy-startup.oga",
+                "usr/share/sounds/Richy/stereo/message-new-instant.oga",
                 "usr/bin/richy-search", "usr/lib/richy/richy/search/engine.py", "usr/lib/richy/richy/search/Main.qml",
                 "usr/share/applications/richy-search.desktop", "etc/xdg/autostart/richy-search.desktop"):
         assert (pkg / rel).exists(), rel

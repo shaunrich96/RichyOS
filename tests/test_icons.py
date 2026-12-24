@@ -131,14 +131,29 @@ def test_someone_already_set_up_gets_the_new_icons_and_font_once(tmp_path):
     after = run()
     assert after["Icons", "Theme"] == "Richy" and after["General", "font"].startswith("Inter,10")
     assert after["WM", "activeFont"].startswith("Inter,")
+    assert after["Sounds", "Theme"] == "Richy"
     assert ("org.kde.kdecoration2", "ButtonsOnLeft") not in after           # nothing else is set up a second time
     (tmp_path / "store/Icons@Theme").write_text("breeze")
-    assert run()["Icons", "Theme"] == "breeze"                              # a later choice stays
+    (tmp_path / "store/Sounds@Theme").write_text("ocean")
+    again = run()
+    assert again["Sounds", "Theme"] == "ocean"
+    assert again["Icons", "Theme"] == "breeze"                              # a later choice stays
 
 
 def test_icons_and_fonts_someone_picked_themselves_are_left_alone(tmp_path):
     after = run_first_login(tmp_path, {("Icons", "Theme"): "Papirus", ("General", "font"): "Comic Neue,11"})()
     assert after["Icons", "Theme"] == "Papirus" and after["General", "font"] == "Comic Neue,11"
+
+
+def test_someone_who_already_has_the_icons_gets_only_the_sounds(tmp_path):
+    run = run_first_login(tmp_path, {("Icons", "Theme"): "WhiteSur-dark", ("Sounds", "Theme"): "ocean"})
+    (tmp_path / "state/richy/look-2").touch()
+    after = run()
+    assert after["Sounds", "Theme"] == "Richy" and after["Icons", "Theme"] == "WhiteSur-dark"
+
+
+def test_a_sound_theme_someone_picked_is_left_alone(tmp_path):
+    assert run_first_login(tmp_path, {("Sounds", "Theme"): "Oxygen"})()["Sounds", "Theme"] == "Oxygen"
 
 
 def test_a_first_login_sets_everything_whatever_the_theme_brought(tmp_path):

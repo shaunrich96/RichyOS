@@ -39,15 +39,17 @@ Window {
         if (k !== cat) cat = k
     }
     function openCategory(i, cx) {
-        if (popupOpen && cat === i) { popupOpen = false; return }
+        if (popupOpen && cat === i) { host.sound("back"); popupOpen = false; return }
         var wanted = (i >= 0 && i < categories.length) ? categories[i].id : ""     // the one that was clicked, in the list the dock shows
         host.reload()
         cat = wanted ? indexOfCat(wanted, i) : i
         sel = 0; popupX = cx; popupOpen = true
+        host.sound("open")
         keys.forceActiveFocus()
     }
     function toggleFull() {
-        if (mode === "full") { mode = "dock"; return }
+        if (mode === "full") { host.sound("back"); mode = "dock"; return }
+        host.sound("open")
         popupOpen = false
         host.reload()
         sel = 0
@@ -55,6 +57,9 @@ Window {
         requestActivate()
         keys.forceActiveFocus()
     }
+    // Moving with the keys or a pad ticks, but only when something moved; passing the pointer over things stays quiet.
+    function moveTo(i) { if (i !== sel) { sel = i; host.sound("move") } }
+    function moveToCategory(i) { if (i !== cat) host.sound("category"); cat = i; sel = 0 }
     function updateMask() {
         if (!host) return
         if (mode === "full") { host.setInputRects([]); return }
@@ -76,15 +81,16 @@ Window {
         Keys.onPressed: (e) => {
             if (!(win.mode === "full" || win.popupOpen)) return
             var n = win.currentItems.length
-            if (e.key === Qt.Key_Down) win.sel = Math.min(win.sel + 1, Math.max(n - 1, 0))
-            else if (e.key === Qt.Key_Up) win.sel = Math.max(win.sel - 1, 0)
+            if (e.key === Qt.Key_Down) win.moveTo(Math.min(win.sel + 1, Math.max(n - 1, 0)))
+            else if (e.key === Qt.Key_Up) win.moveTo(Math.max(win.sel - 1, 0))
             else if (e.key === Qt.Key_Left || e.key === Qt.Key_Right) {
                 var c = Math.max(0, Math.min(win.categories.length - 1, win.cat + (e.key === Qt.Key_Left ? -1 : 1)))
-                win.cat = c; win.sel = 0
+                win.moveToCategory(c)
                 if (win.mode === "dock") win.popupX = dock.x + dock.centerOf(c)
             }
             else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && n > 0) win.launchItem(win.currentItems[win.sel])
             else if (e.key === Qt.Key_Escape || e.key === Qt.Key_Backspace) {
+                host.sound("back")
                 if (win.mode === "full") win.mode = "dock"; else win.popupOpen = false
             }
             else return
@@ -101,7 +107,7 @@ Window {
         cat: win.cat
         sel: win.sel
         onChosen: (item) => win.launchItem(item)
-        onCategoryClicked: (i) => { win.cat = i; win.sel = 0 }
+        onCategoryClicked: (i) => win.moveToCategory(i)
         onItemHovered: (i) => win.sel = i
     }
 

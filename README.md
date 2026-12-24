@@ -149,6 +149,17 @@ shipping the icons in an OS, so RichyOS can't include them):
 The system font is **Inter** (SIL Open Font License). Apple's San Francisco fonts are not included: Apple's license doesn't allow
 redistributing them, or using them for the interface of a system that isn't Apple's.
 
+### Sounds
+The dock, the full-screen menu and Search tick, open and close with soft sounds in the style of the PS3's menu; there is a startup
+sound, one for trophies, and Plasma's notifications, warnings and errors use the same set (the sound theme `Richy`). They are our own:
+Sony's recordings are copyrighted, so RichyOS can't include them. `scripts/make_sounds.py` makes them.
+- **Off or on**: dock, Settings, *System Sounds* (or `richy-sounds toggle`). It is the same switch as Plasma's in System Settings.
+  The volume is *Notification Sounds* in Plasma's volume settings. The menu sounds are also silent while a game runs.
+- **Your own sounds**: dock, Settings, *Open Sounds Folder* (`~/.config/richy/sounds/`). Put in a WAV, OGG, FLAC or MP3 named after
+  the sound it replaces: `startup`, `move`, `category`, `select`, `open`, `back`, `error`, `notification` or `trophy`, for example
+  `move.mp3`. The menu uses it right away; notifications and errors use it after the next login or `richy-sounds sync`.
+  Delete the file to get ours back. `richy-sounds status` shows which files are used and `richy-sounds play move` plays one.
+
 ### Boot splash
 Installing `richy-plymouth` only puts the theme on disk. To switch it on, run `sudo richy-plymouth-enable`: it adds `plymouth` to the
 `HOOKS` line of `/etc/mkinitcpio.conf` (right after `udev` or `systemd`; the old file is kept as `mkinitcpio.conf.richy-bak`),
@@ -192,7 +203,7 @@ Waydroid needs kernel binder support: the stock Arch kernel has it built in sinc
 ### Trophies (RetroAchievements)
 `richy-achievements login` asks for your RetroAchievements username and password once, trades them for a token and stores
 only the token (`~/.config/richy/retroachievements.json`, mode 0600). After that, every achievement you unlock in the built-in
-player pops up as a notification with its badge and a chime. `richy-achievements test-popup` shows what it looks like,
+player pops up as a notification with its badge and a sound. `richy-achievements test-popup` shows what it looks like,
 `status` and `logout` do what they say. It uses the official `rcheevos` library, **softcore** mode (save states stay on).
 Zipped ROMs and `.chd` discs are recognised too. Games RetroAchievements doesn't recognise simply give no popups. An achievement you unlock while offline (or while the server
 doesn't answer) is kept in `~/.local/state/richy/ra-pending.json` and sent the next time you play and sign in. Loading a save state
@@ -244,7 +255,7 @@ Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-a
 
 ## Tested here
 
-`./venv/bin/python -m pytest` (689 tests): system detection, library scanning, ROM and Windows launchers (command
+`./venv/bin/python -m pytest` (723 tests): system detection, library scanning, ROM and Windows launchers (command
 construction), cover art on ROM tiles against made-up scraper databases (missing, damaged, locked, pointing at missing files), the
 Recent row (history file handling), the scraper's config, the fetch-then-download commands end to end, its window's actions (offscreen), artwork file names and installed command (with the network library
 replaced by a stand-in), the boot splash helper on made-up `mkinitcpio.conf` files (including comments, several lines, symlinks,
@@ -263,7 +274,8 @@ the desktop with the dock, Search, network and controller-mouse service running,
 NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive, N64, PSP and Nintendo DS, plus a GameCube program in Dolphin and a small
 Windows program through Proton. PS1, PS2 and Xbox are only checked for the message that asks for your own BIOS. The full-screen XMB is
 used to open a game with the keyboard. The ISO is also installed to an empty virtual disk (`archinstall`, then `richy-finish-install`),
-started from it and signed in to. This has software graphics, no controller, and nobody listening to the sound.
+started from it and signed in to. The menu and startup sounds are
+played there to the end. This has software graphics, no controller, and nobody listening to the sound.
 
 ## Untested here
 
@@ -280,6 +292,7 @@ Everything below needs real hardware, your own files or an account, and none of 
 - **Boot splash**: Plymouth itself. The theme script was rewritten in Plymouth's language and has never been run by Plymouth;
   how the committed logo and tagline pictures look on a real boot; the real `mkinitcpio` and `plymouth-set-default-theme -R`; an
   encrypted disk with the splash; every bootloader. The tests only change a copy of the config file.
+- How the sounds sound and how loud they are on real speakers; Plasma playing the sound theme for its notifications.
 - Plasma: panel script, first-login script, KWin rules, global shortcuts (copied into existing users' homes by
   `richy-finish-install`; users created later get them from `/etc/skel`), `kdotool`, notification look.
 - RichyOS updates from the real GitHub release, with Arch's current `pacman`, and the notification afterwards.

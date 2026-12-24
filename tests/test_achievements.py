@@ -6,7 +6,6 @@ import subprocess
 import threading
 import time
 import urllib.parse
-import wave
 from pathlib import Path
 
 import pytest
@@ -292,16 +291,16 @@ def test_badge_urls_cannot_write_outside_the_cache(tmp_path):
     assert not (tmp_path / "etc").exists() and all(p.parent == tmp_path / "c" for p in (tmp_path / "c").glob("*"))
 
 
-def test_the_chime_is_a_valid_short_wav_and_played_with_whatever_player_exists(tmp_path):
-    wav = tmp_path / "chime.wav"
-    ra.make_chime(wav)
-    with wave.open(str(wav)) as w:
-        assert w.getnchannels() == 1 and w.getsampwidth() == 2 and 0.3 < w.getnframes() / w.getframerate() < 1.5
+def test_an_unlock_plays_the_trophy_sound_unless_sounds_are_off(tmp_path, monkeypatch):
     calls = []
     t = ra.Toaster(run=lambda argv, **kw: calls.append(argv), fetch=lambda u, timeout=3: b"x", cache_dir=tmp_path,
                    which=lambda n: "/usr/bin/pw-play" if n == "pw-play" else None, threaded=False)
     t.show(ra.Toast("achievement", "t", "b"))
-    assert any(c[0] == "pw-play" and c[-1].endswith("chime.wav") for c in calls)
+    assert [c[-1].rsplit("/", 1)[-1] for c in calls if c[0] == "pw-play"] == ["richy-trophy.oga"]
+    calls.clear()
+    monkeypatch.setattr(ra.sounds, "enabled", lambda: False)
+    t.show(ra.Toast("achievement", "t", "b"))
+    assert [c[0] for c in calls] == ["notify-send"]                   # the popup still comes
 
 
 # ---- the command line -----------------------------------------------------------------------------------------------

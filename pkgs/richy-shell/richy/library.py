@@ -16,6 +16,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import sounds
 from .systems import SYSTEMS, clean_title, detect_system, vita3k_bin
 
 _SYSTEM_ORDER = list(SYSTEMS)
@@ -273,6 +274,8 @@ def _settings(env: Paths):
         _item("set:run-windows", "Run Windows Program…", "Install or open a .exe / .msi", ["richy-run", "--pick"], "richy-windows"),
         _item("set:fullscreen", "Full-screen XMB", "Toggle the full menu", ["richy-xmb", "--toggle"], "richy-xmb"),
         _item("set:roms", "Open ROM Folder", str(env.rom_root), ["xdg-open", str(env.rom_root)], "richy-place-games"),
+        _item("set:sounds", "System Sounds", "On" if sounds.enabled() else "Off", ["richy-sounds", "toggle"], "richy-kind-audio"),
+        _item("set:sound-folder", "Open Sounds Folder", "Use your own sounds", ["richy-sounds", "folder"], "richy-place-music"),
         _item("set:system", "System Settings", "", ["systemsettings"], "richy-settings"),
     ]
 

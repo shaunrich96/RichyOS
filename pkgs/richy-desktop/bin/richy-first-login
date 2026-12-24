@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Runs at every Plasma login but does its work once per user: WhiteSur look, our icons and font, traffic-light buttons,
-# macOS-style top bar. Someone who was set up before the icons and font changed gets just those, once.
+# Runs at every Plasma login but does its work once per user: WhiteSur look, our icons, font and sounds, traffic-light buttons,
+# macOS-style top bar. Someone who was set up before the icons and font or the sounds came gets just those, once.
 set -uo pipefail
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/richy"
 marker="$state/first-login-done"
 look="$state/look-2"            # icons "Richy" and the Inter font; a new number here reaches everyone again
-[ -e "$marker" ] && [ -e "$look" ] && exit 0
+sounds="$state/sounds-1"        # the sound theme "Richy"
+[ -e "$marker" ] && [ -e "$look" ] && [ -e "$sounds" ] && exit 0
 mkdir -p "$state"
 
 setting() { kreadconfig6 --file kdeglobals --group "$1" --key "$2"; }
@@ -31,13 +32,24 @@ apply_look() {
   touch "$look"
 }
 
+apply_sounds() {
+  if ours "$(setting Sounds Theme)" '^(ocean|freedesktop)$'; then
+    kwriteconfig6 --file kdeglobals --group Sounds --key Theme Richy --notify      # programs already open change too
+  fi
+  touch "$sounds"
+}
+
 # Wait (up to ~60 s) for plasmashell to appear on the session bus.
 for _ in $(seq 1 120); do
   qdbus6 org.kde.plasmashell >/dev/null 2>&1 && break
   sleep 0.5
 done
 
-if [ -e "$marker" ]; then apply_look; exit 0; fi
+if [ -e "$marker" ]; then
+  [ -e "$look" ] || apply_look
+  [ -e "$sounds" ] || apply_sounds
+  exit 0
+fi
 
 # Look-and-feel: pick the dark WhiteSur package if installed.
 laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | grep -i 'dark' | head -n1 | awk '{print $1}')
@@ -48,6 +60,7 @@ laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | grep -i
 plasma-apply-colorscheme RichyNeon
 kwriteconfig6 --file kdeglobals --group General --key AccentColor "0,229,255"
 apply_look
+apply_sounds
 plasma-apply-cursortheme macOS 2>/dev/null || true
 
 # macOS-style window buttons on the left (close, minimise, maximise).

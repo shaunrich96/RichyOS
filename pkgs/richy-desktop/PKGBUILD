@@ -11,7 +11,7 @@ install=richy-desktop.install
 depends=(richy-shell plasma-desktop plasma-workspace kwin sddm gamescope steam qt6-tools
          pipewire pipewire-pulse pipewire-alsa wireplumber rtkit networkmanager plasma-nm bluez
          plasma-pa bluedevil powerdevil kscreen
-         whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor inter-font
+         whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor inter-font ocean-sound-theme
          xdg-desktop-portal-kde noto-fonts
          konsole dolphin kate spectacle firefox kdotool
          richy-metadata richy-plymouth)   # terminal, files, browser; kdotool feeds the XMB 'Running' row; richy-metadata fetches cover art;
