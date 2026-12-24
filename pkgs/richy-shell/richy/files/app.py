@@ -341,9 +341,12 @@ class Host(QObject):
 
     @Slot()
     def emptyTrash(self):
-        n = model.empty_trash()
+        problems = []
+        n = model.empty_trash(problems)
         self._reload()
-        self.say(f"Emptied the trash ({n} item{'s' if n != 1 else ''})")
+        left = len(problems)
+        self.say(f"Emptied the trash ({n} item{'s' if n != 1 else ''})" if not left else
+                 f"Deleted {n} item{'s' if n != 1 else ''}; {left} could not be deleted ({problems[0]})")
 
 
 @dataclass

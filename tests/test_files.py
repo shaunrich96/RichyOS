@@ -358,3 +358,63 @@ def test_mounts_text_is_decoded_including_escaped_spaces():
 def test_open_argv_hands_files_to_xdg_open(tmp_path):
     f = touch(tmp_path / "Game ROM.sfc")
     assert model.open_argv(f) == ["xdg-open", str(f)]
+
+
+# ---- fixes for the deferred minors ----------------------------------------------------------------------------------
+def test_a_file_whose_name_is_not_valid_utf8_can_be_trashed_listed_and_restored(home):
+    raw = os.fsencode(home) + b"/Docs/bad\xff name.txt"
+    os.makedirs(os.path.dirname(raw), exist_ok=True)
+    with open(raw, "wb") as f:
+        f.write(b"data")
+    original = Path(os.fsdecode(raw))
+    model.trash(original)
+    assert not os.path.lexists(raw)
+    items = model.list_trash()
+    assert len(items) == 1 and items[0].original == original
+    back = model.restore(items[0])
+    assert os.fsencode(back) == raw and open(raw, "rb").read() == b"data"
+
+
+def test_a_copy_that_fails_part_way_leaves_no_half_file_under_the_final_name(home, monkeypatch):
+    import shutil
+    src = touch(home / "a/big.bin", "payload")
+    dest = home / "b"
+    dest.mkdir()
+
+    def write_some_then_fail(s, d, **kw):
+        Path(d).write_text("pay")                       # a full disk: part of the file is written, then the write fails
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(shutil, "copy2", write_some_then_fail)
+    with pytest.raises(FilesError, match="No space left"):
+        model.copy_into(src, dest)
+    assert list(dest.iterdir()) == [] and src.read_text() == "payload"
+
+
+def test_empty_trash_keeps_what_it_could_not_delete_and_says_so(home, monkeypatch):
+    model.trash(touch(home / "ok.txt"))
+    model.trash(touch(home / "stuck.txt"))
+    real_unlink = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if self.name == "stuck.txt":
+            raise PermissionError(1, "Operation not permitted", str(self))
+        return real_unlink(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    problems = []
+    assert model.empty_trash(problems) == 1                           # only the one that really went counts
+    t = home / ".local/share/Trash"
+    assert [p.name for p in (t / "files").iterdir()] == ["stuck.txt"]
+    assert [p.name for p in (t / "info").iterdir()] == ["stuck.txt.trashinfo"]   # it can still be restored
+    assert len(problems) == 1 and "stuck.txt" in problems[0]
+    assert [i.name for i in model.list_trash()] == ["stuck.txt"]
+
+
+def test_empty_trash_keeps_a_folder_it_could_not_remove(home, monkeypatch):
+    d = home / "stuck"
+    touch(d / "x")
+    model.trash(d)
+    import shutil
+    monkeypatch.setattr(shutil, "rmtree", lambda *a, **kw: None)     # the removal silently does nothing
+    problems = []
+    assert model.empty_trash(problems) == 0 and len(problems) == 1
+    assert [i.name for i in model.list_trash()] == ["stuck"]

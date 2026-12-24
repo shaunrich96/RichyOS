@@ -246,3 +246,15 @@ def test_start_arguments_accept_uris_and_plain_paths(tmp_path):
     assert files.start_location([str(d / "game.sfc")], tmp_path) == d          # a file opens its folder
     assert files.start_location([str(tmp_path / "missing")], tmp_path) == Path.home()
     assert files.start_location([], tmp_path) == Path.home()
+
+
+def test_empty_trash_tells_you_when_something_could_not_be_deleted(ctx, monkeypatch):
+    key(ctx, Qt.Key.Key_Down)
+    key(ctx, Qt.Key.Key_Delete)
+    ctx.host.go(next(p["path"] for p in ctx.host.places if p["label"] == "Trash"))
+    import shutil
+    real = Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda self, missing_ok=False: (_ for _ in ()).throw(PermissionError(1, "no", str(self)))
+                        if self.name == "notes.txt" else real(self, missing_ok=missing_ok))
+    ctx.host.emptyTrash()
+    assert "could not be deleted" in ctx.host.lastMessage and names(ctx) == ["notes.txt"]

@@ -11,7 +11,7 @@ import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import quote, unquote, unquote_to_bytes, urlparse
 
 
 class FilesError(Exception):
@@ -183,8 +183,14 @@ def copy_into(src, dest_dir) -> Path:
         else:
             shutil.copy2(src, target)
     except (OSError, shutil.Error) as e:
+        # the target did not exist before (its name was made unique), so whatever is there now is a half-written copy
         if is_dir:
             shutil.rmtree(target, ignore_errors=True)
+        elif os.path.lexists(target):
+            try:
+                target.unlink()
+            except OSError:
+                pass
         raise FilesError(f"Cannot copy “{src.name}”: {getattr(e, 'strerror', None) or e}") from None
     return target
 
@@ -255,7 +261,7 @@ def trash(path) -> Path:
             name = f"{stem} ({n}){suffix}"
         record = info / f"{name}.trashinfo"
         record.write_text("[Trash Info]\nPath=%s\nDeletionDate=%s\n"
-                          % (quote(str(p)), time.strftime("%Y-%m-%dT%H:%M:%S")))
+                          % (quote(os.fsencode(p)), time.strftime("%Y-%m-%dT%H:%M:%S")))
         is_folder = p.is_dir() and not p.is_symlink()
         try:
             shutil.move(str(p), str(files / name))
@@ -277,7 +283,7 @@ def _read_info(record: Path):
     try:
         for line in record.read_text(errors="replace").splitlines():
             if line.startswith("Path="):
-                original = Path(unquote(line[5:]))
+                original = Path(os.fsdecode(unquote_to_bytes(line[5:])))
             elif line.startswith("DeletionDate="):
                 deleted = line[13:]
     except OSError:
@@ -316,19 +322,39 @@ def restore(item: TrashItem) -> Path:
     return dest
 
 
-def empty_trash() -> int:
+def empty_trash(problems: "list | None" = None) -> int:
+    """Delete everything in the trash for good; returns how many items really went.  What could not be deleted stays, with
+    its record (so it can still be restored), and one line per such item is appended to ``problems`` if given."""
     files, info = trash_dir() / "files", trash_dir() / "info"
     count = 0
     if files.is_dir():
         for f in files.iterdir():
-            if f.is_dir() and not f.is_symlink():
-                shutil.rmtree(f, ignore_errors=True)
-            else:
-                f.unlink(missing_ok=True)
+            try:
+                if f.is_dir() and not f.is_symlink():
+                    shutil.rmtree(f, ignore_errors=True)
+                else:
+                    f.unlink(missing_ok=True)
+            except OSError as e:
+                if problems is not None:
+                    problems.append(f"{f.name}: {e.strerror or e}")
+                continue
+            if os.path.lexists(f):                              # rmtree gives no error, so look whether it is gone
+                if problems is not None:
+                    problems.append(f"{f.name}: could not be removed")
+                continue
             count += 1
+            try:
+                (info / f"{f.name}.trashinfo").unlink(missing_ok=True)
+            except OSError:
+                pass
     if info.is_dir():
-        for r in info.iterdir():
-            r.unlink(missing_ok=True)
+        for r in info.iterdir():                                # records whose file is already gone
+            name = r.name[:-len(".trashinfo")] if r.name.endswith(".trashinfo") else r.name
+            if not os.path.lexists(files / name):
+                try:
+                    r.unlink(missing_ok=True)
+                except OSError:
+                    pass
     return count
 
 
