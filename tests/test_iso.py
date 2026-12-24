@@ -1,4 +1,5 @@
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -180,3 +181,79 @@ def test_finish_install_gives_users_created_before_it_the_desktop_files_without_
     assert (home / ".config/kglobalshortcutsrc").read_text() == "keys"
     assert (home / ".icons/default/index.theme").read_text().count("Inherits=macOS") == 1
     assert (home / ".config/kcminputrc").read_text() == "mine"           # their own file is never replaced
+
+
+def test_the_live_system_gets_half_the_ram_as_writable_space(tmp_path, fake_releng):
+    (fake_releng / "grub").mkdir()
+    (fake_releng / "efiboot/loader/entries").mkdir(parents=True)
+    line = "archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID%\n"
+    for rel in ("grub/grub.cfg", "efiboot/loader/entries/01-archiso-linux.conf"):
+        (fake_releng / rel).write_text(line)
+    p = make_profile(tmp_path, fake_releng)
+    for rel in ("grub/grub.cfg", "efiboot/loader/entries/01-archiso-linux.conf"):
+        assert (p / rel).read_text() == "archisobasedir=%INSTALL_DIR% cow_spacesize=50% archisosearchuuid=%ARCHISO_UUID%\n"
+
+
+# ---- the build steps themselves, with stand-ins for the Arch tools ---------------------------------------------------
+
+@pytest.fixture
+def arch_tools(tmp_path, fake_releng):
+    """Runs a copy of build.sh whose makepkg, sudo, pacman... only write down how they were called."""
+    src, bin_, log = tmp_path / "src", tmp_path / "bin", tmp_path / "log"
+    (src / "pkgs/ours").mkdir(parents=True)
+    bin_.mkdir()
+    shutil.copy(BUILD, src)
+    shutil.copytree(ROOT / "iso", src / "iso")
+    (src / "iso/aur-packages.txt").write_text("# comment\n\nfirst install\nsecond\nthird\n")
+    tools = {
+        "id": 'echo "${FAKE_UID:-1000}"',
+        "git": 'mkdir -p "$3"',
+        # like the real one it may read standard input, which must not eat the package list
+        "makepkg": 'name="$(basename "$PWD")"; if [ "$1" = --packagelist ]; then echo "$PKGDEST/$name-1.pkg.tar.zst"; '
+                   'echo "$PKGDEST/$name-debug-1.pkg.tar.zst"; else cat >/dev/null; touch "$PKGDEST/$name-1.pkg.tar.zst" '
+                   '"$PKGDEST/$name-debug-1.pkg.tar.zst"; echo "makepkg $name" >> "$LOG"; fi',
+        "pacman": 'echo "pacman $*" >> "$LOG"',
+        "repo-add": 'touch "$1"; echo repo-add >> "$LOG"',
+        "sudo": 'echo sudo >> "$LOG"; FAKE_UID=0 exec "$@"',
+        "mkarchiso": 'work="$3"; [ -e "$work" ] && echo "stale work" >> "$LOG"; mkdir -p "$work"; echo mkarchiso >> "$LOG"',
+    }
+    for name, body in tools.items():
+        (bin_ / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (bin_ / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "LOG": str(log), "RICHY_RELENG_DIR": str(fake_releng),
+           "RICHY_BUILD_DIR": str(tmp_path / "out")}
+    env.pop("SUDO_UID", None)
+
+    def run(step, **extra):
+        log.write_text("")
+        r = subprocess.run(["bash", str(src / "build.sh"), step], capture_output=True, text=True, env={**env, **extra},
+                           stdin=subprocess.DEVNULL)
+        return r, log.read_text().splitlines()
+    run.build = tmp_path / "out"
+    return run
+
+
+def test_build_all_runs_as_a_normal_user_and_only_the_image_step_uses_root(arch_tools):
+    r, log = arch_tools("all")
+    assert r.returncode == 0, r.stderr
+    assert [l.split()[0] for l in log] == ["makepkg", "makepkg", "sudo", "pacman", "makepkg", "makepkg", "repo-add", "sudo",
+                                           "mkarchiso"]
+    r, _ = arch_tools("all", FAKE_UID="0")
+    assert r.returncode != 0 and "normal user" in r.stderr
+
+
+def test_an_aur_package_that_others_need_is_installed_right_after_it_is_built(arch_tools):
+    r, log = arch_tools("repo")
+    assert r.returncode == 0, r.stderr
+    assert log[:5] == ["makepkg ours", "makepkg first", "sudo",
+                       f"pacman -U --noconfirm --needed {arch_tools.build}/repo/first-1.pkg.tar.zst", "makepkg second"]
+
+
+def test_building_the_image_again_starts_afresh(arch_tools):
+    assert arch_tools("repo")[0].returncode == 0
+    for attempt in range(2):
+        (arch_tools.build / "profile").mkdir(exist_ok=True)
+        (arch_tools.build / "profile/stale").write_text("from the previous build")
+        r, log = arch_tools("iso", FAKE_UID="0")
+        assert r.returncode == 0, r.stderr
+        assert log == ["mkarchiso"] and not (arch_tools.build / "profile/stale").exists()

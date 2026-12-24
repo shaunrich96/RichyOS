@@ -71,9 +71,10 @@ def test_desktop_files_parse():
 def test_mime_types_cover_every_system():
     tree = ET.parse(SHELL / "data/richy-mime.xml")
     globs = {g.get("pattern") for g in tree.iter("{http://www.freedesktop.org/standards/shared-mime-info}glob")}
-    for ext in ("nes", "sfc", "smc", "md", "gen", "z64", "n64", "v64", "cue", "pbp", "chd",
+    for ext in ("nes", "sfc", "smc", "gen", "z64", "n64", "v64", "cue", "pbp", "chd",
                 "gb", "gbc", "gba", "nds", "cso", "vpk", "psvita", "gcm", "gcz", "rvz", "wia", "ciso", "wbfs", "wad", "xiso"):
         assert f"*.{ext}" in globs, ext
+    assert not globs & {"*.md", "*.m3u"}          # these would take over every Markdown file and music playlist
 
 
 def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
@@ -402,3 +403,14 @@ def test_shell_package_lists_melonds_as_optional_and_says_it_comes_from_the_aur(
     line = next((l for l in out.stdout.splitlines() if l.startswith("melonds:")), "")
     assert line, out.stdout
     assert "AUR" in line                               # the official repos only carry libretro-melonds
+
+
+def test_pcsx2s_own_aur_dependency_is_built_and_installed_before_it():
+    lines = [l.split() for l in (ROOT / "iso/aur-packages.txt").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    assert lines.index(["rapidyaml", "install"]) < lines.index(["pcsx2"])
+
+
+def test_the_live_usb_never_updates_itself():
+    for unit in ("richy-update.service", "richy-update.timer", "richy-update-check.service", "richy-update-check.timer"):
+        head = (APPS / "data" / unit).read_text().split("\n[")[0]
+        assert "\nConditionKernelCommandLine=!archisobasedir" in head, unit

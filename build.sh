@@ -3,7 +3,7 @@
 #   ./build.sh repo      build our packages (+ the AUR ones in iso/aur-packages.txt) into build/repo   (non-root, needs makepkg + sudo)
 #   ./build.sh profile   assemble the archiso profile in build/profile                                (no root needed)
 #   ./build.sh iso       run mkarchiso on that profile -> out/*.iso                                   (root)
-#   ./build.sh all       repo + profile + iso
+#   ./build.sh all       repo + profile + iso                                                         (non-root, asks sudo for the iso step)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,6 +11,17 @@ build="${RICHY_BUILD_DIR:-$here/build}"
 releng="${RICHY_RELENG_DIR:-/usr/share/archiso/configs/releng}"
 
 die() { echo "build.sh: $*" >&2; exit 1; }
+
+install_built() {  # install_built <package dir> : makepkg -s only finds dependencies in the official repos, so an AUR
+                   # package that a later one needs has to be installed on this machine first
+  local files=() f
+  while IFS= read -r f; do
+    case "$f" in *-debug-*) continue ;; esac
+    if [ -f "$f" ]; then files+=("$f"); fi
+  done < <(cd "$1" && PKGDEST="$build/repo" makepkg --packagelist)
+  [ "${#files[@]}" -gt 0 ] || die "no built package found for $1"
+  sudo pacman -U --noconfirm --needed "${files[@]}"
+}
 
 cmd_repo() {
   command -v makepkg >/dev/null || die "makepkg not found (run this on Arch Linux)"
@@ -20,11 +31,13 @@ cmd_repo() {
   for d in "$here"/pkgs/*/; do
     ( cd "$d" && PKGDEST="$build/repo" makepkg -dfc --noconfirm )
   done
-  while read -r name; do
+  # The list is read on descriptor 3, so nothing makepkg starts can swallow the rest of it from standard input.
+  while read -r name how <&3; do
     case "$name" in ''|'#'*) continue ;; esac
     [ -d "$build/aur/$name" ] || git clone "https://aur.archlinux.org/$name.git" "$build/aur/$name"
     ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
-  done < "$here/iso/aur-packages.txt"
+    if [ "$how" = install ]; then install_built "$build/aur/$name"; fi
+  done 3< "$here/iso/aur-packages.txt"
   repo-add "$build/repo/richy.db.tar.zst" "$build"/repo/*.pkg.tar.zst
 }
 
@@ -51,6 +64,11 @@ cmd_profile() {
   { cat "$profile/packages.x86_64"; grep -vE '^[[:space:]]*(#|$)' "$here/iso/packages.extra"; } \
     | awk '!seen[$0]++' > "$profile/packages.x86_64.new"
   mv "$profile/packages.x86_64.new" "$profile/packages.x86_64"
+
+  # archiso gives the live system 256 MB of writable space by default, too little for a desktop: allow up to half the RAM
+  while IFS= read -r f; do
+    sed -i 's/archisobasedir=%INSTALL_DIR%/& cow_spacesize=50%/' "$f"
+  done < <(grep -rlF 'archisobasedir=%INSTALL_DIR%' "$profile" --include='*.cfg' --include='*.conf' || true)
 
   # image identity + permissions
   sed -i -E \
@@ -140,7 +158,14 @@ cmd_iso() {
   command -v mkarchiso >/dev/null || die "mkarchiso not found (install the archiso package)"
   [ "$(id -u)" -eq 0 ] || die "run 'iso' as root (sudo ./build.sh iso)"
   [ -f "$build/repo/richy.db.tar.zst" ] || die "no local repo yet: run ./build.sh repo first"
-  [ -d "$build/profile" ] || cmd_profile
+  # mkarchiso skips every step its work folder says is done, and the profile holds a copy of the package repo: start both
+  # afresh, or a rebuild would hand back the previous image.
+  if grep -qF " $build/work/" /proc/self/mounts; then
+    die "something is still mounted under $build/work (an interrupted build?): unmount it or reboot, then try again"
+  fi
+  rm -rf --one-file-system "$build/work"
+  cmd_profile
+  if [ -n "${SUDO_UID:-}" ]; then chown -hR "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$build/profile"; fi   # so `profile` still works without root
   mkarchiso -v -w "$build/work" -o "$here/out" "$build/profile"
 }
 
@@ -148,6 +173,8 @@ case "${1:-}" in
   repo) cmd_repo ;;
   profile) cmd_profile ;;
   iso) cmd_iso ;;
-  all) cmd_repo; cmd_profile; cmd_iso ;;
+  all)   # makepkg refuses root and mkarchiso needs it, so only the last step goes through sudo
+    cmd_repo
+    sudo env RICHY_BUILD_DIR="$build" RICHY_RELENG_DIR="$releng" bash "$here/build.sh" iso ;;
   *) sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
