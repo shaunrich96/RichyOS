@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import stat
@@ -294,6 +295,32 @@ touch "$PKGDEST/emulator-$pkgver-1.pkg.tar.zst"
     r, _ = arch_tools("aur")
     assert r.returncode == 0, r.stderr
     assert [f.name for f in (arch_tools.build / "repo").glob("*.zst")] == ["emulator-r4066-1.pkg.tar.zst"]
+
+
+def test_the_published_package_stands_in_for_one_that_cannot_be_built(tmp_path):
+    online, tree = tmp_path / "online", tmp_path / "tree"
+    online.mkdir()
+    (tree / ".github/scripts").mkdir(parents=True)
+    script = shutil.copy(ROOT / ".github/scripts/published-packages.sh", tree / ".github/scripts")
+    for name, base in (("yaml", "yaml"), ("python-yaml", "yaml"), ("other", "other")):
+        package = online / f"{name}-1-1-any.pkg.tar.zst"
+        package.write_text(name)
+        desc = tmp_path / "db" / f"{name}-1-1" / "desc"
+        desc.parent.mkdir(parents=True)
+        desc.write_text(f"%FILENAME%\n{package.name}\n\n%NAME%\n{name}\n\n%BASE%\n{base}\n\n"
+                        f"%SHA256SUM%\n{hashlib.sha256(name.encode()).hexdigest()}\n\n")
+    subprocess.run(["tar", "-czf", str(online / "richy.db"), "-C", str(tmp_path / "db"), "."], check=True)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/bsdtar").write_text('#!/bin/sh\nexec tar "$@"\n')
+    (tmp_path / "bin/bsdtar").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "RICHY_REPO_URL": online.as_uri()}
+    (tree / "build/repo").mkdir(parents=True)
+    (tree / "build/repo/half-built.pkg.tar.zst").touch()
+    r = subprocess.run(["bash", script, "yaml"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(f.name for f in (tree / "build/repo").iterdir()) == ["python-yaml-1-1-any.pkg.tar.zst", "yaml-1-1-any.pkg.tar.zst"]
+    r = subprocess.run(["bash", script, "unknown"], capture_output=True, text=True, env=env)
+    assert r.returncode != 0 and "never been published" in r.stdout
 
 
 def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):
