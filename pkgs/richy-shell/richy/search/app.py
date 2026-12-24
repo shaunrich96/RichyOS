@@ -27,7 +27,7 @@ def demo_index() -> Index:
     def it(id_, title, sub="", icon=""):
         return {"id": id_, "title": title, "subtitle": sub, "icon": icon, "argv": ["demo", title]}
     return Index([
-        it("steam:1", "Starlight Drifter", "Steam", "applications-games"),
+        it("steam:1", "Starlight Drifter", "Steam"),
         it("steam:2", "Deep Harbor", "Steam"), it("steam:3", "Mothlight", "Steam"),
         it("rom:a", "Pixel Quest", "Nintendo Entertainment System"),
         it("rom:b", "Iron Saga", "PlayStation 2"), it("rom:c", "Metroid Fusion", "Game Boy Advance"),
@@ -35,7 +35,7 @@ def demo_index() -> Index:
         it("app:vlc.desktop", "VLC media player", "Play movies", "vlc"),
         it("app:discord.desktop", "Discord", "Voice and screen share", "discord"),
         it("app:files.desktop", "Files", "Browse your files", "system-file-manager"),
-        it("set:roms", "Open ROM Folder", "~/Games/ROMs"), it("pwr:off", "Shut Down"),
+        it("set:roms", "Open ROM Folder", "~/Games/ROMs"), it("pwr:off", "Shut Down", "", "richy-shutdown"),
         {"id": "file:/home/demo/Documents/Resume 2026.pdf", "title": "Resume 2026.pdf",
          "subtitle": "/home/demo/Documents", "icon": "", "argv": ["xdg-open", "/home/demo/Documents/Resume 2026.pdf"]},
     ])

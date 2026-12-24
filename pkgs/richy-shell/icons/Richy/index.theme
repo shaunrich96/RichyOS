@@ -1,0 +1,28 @@
+[Icon Theme]
+Name=Richy
+Comment=RichyOS macOS-style icons (everything not drawn here comes from WhiteSur)
+Inherits=WhiteSur-dark,breeze-dark,hicolor
+Example=richy-games
+Directories=custom,apps,files
+
+# Your own icons win over ours: put <icon name>.png or .svg in ~/.local/share/icons/Richy/custom/
+[custom]
+Size=128
+MinSize=8
+MaxSize=1024
+Type=Scalable
+Context=Applications
+
+[apps]
+Size=128
+MinSize=8
+MaxSize=1024
+Type=Scalable
+Context=Applications
+
+[files]
+Size=128
+MinSize=8
+MaxSize=1024
+Type=Scalable
+Context=MimeTypes

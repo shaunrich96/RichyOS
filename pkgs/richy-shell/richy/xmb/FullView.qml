@@ -51,7 +51,7 @@ Item {
             Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            Tile { anchors.fill: parent; glyph: c.modelData.icon; tint: Palette.catTint(c.modelData.id) }
+            Tile { anchors.fill: parent; glyph: c.modelData.icon }
             Text {
                 visible: c.cur
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 10 }
@@ -87,7 +87,7 @@ Item {
                 id: tile
                 width: it.cur ? 62 : 50; height: width
                 anchors.verticalCenter: parent.verticalCenter
-                glyph: fv.cats[fv.cat].icon; tint: Palette.catTint(fv.cats[fv.cat].id); icon: it.modelData.icon
+                glyph: fv.cats[fv.cat].icon; icon: it.modelData.icon
             }
             Column {
                 anchors { left: tile.right; leftMargin: 18; verticalCenter: parent.verticalCenter }

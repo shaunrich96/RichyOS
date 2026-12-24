@@ -4,8 +4,6 @@ whitesur-icon-theme
 whitesur-kde-theme
 whitesur-gtk-theme
 apple_cursor
-ttf-orbitron
-ttf-exo-2
 python-pysdl2
 proton-ge-custom-bin
 kdotool

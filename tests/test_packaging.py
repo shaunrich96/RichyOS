@@ -81,7 +81,8 @@ def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
     pkg, meta = pkg_build(SHELL, tmp_path)
     for rel in ("usr/bin/richy-xmb", "usr/bin/richy-player", "usr/bin/richy-rom", "usr/bin/richy-run",
                 "usr/lib/richy/richy/systems.py", "usr/lib/richy/richy/player/core.py",
-                "usr/lib/richy/richy/xmb/Main.qml", "usr/lib/richy/richy/xmb/assets/games.svg",
+                "usr/lib/richy/richy/xmb/Main.qml", "usr/share/icons/Richy/index.theme", "usr/share/icons/Richy/apps/richy-games.svg",
+                "usr/share/icons/hicolor/scalable/apps/richy-games.svg",
                 "usr/share/applications/richy-rom.desktop", "usr/share/applications/richy-run.desktop",
                 "usr/share/mime/packages/richy.xml", "usr/lib/binfmt.d/richy-exe.conf",
                 "etc/xdg/autostart/richy-xmb.desktop", "usr/share/applications/richy-xmb.desktop",
@@ -117,7 +118,7 @@ def test_richy_desktop_package_contents(tmp_path):
         assert (pkg / rel).exists(), rel
     deps = meta["DEPENDS"].split()
     for d in ("richy-shell", "plasma-desktop", "whitesur-kde-theme", "whitesur-icon-theme", "sddm",
-              "gamescope", "steam", "qt6-tools", "pipewire-pulse", "apple_cursor", "ttf-orbitron", "ttf-exo-2"):
+              "gamescope", "steam", "qt6-tools", "pipewire-pulse", "apple_cursor", "inter-font"):
         assert d in deps, d
 
 

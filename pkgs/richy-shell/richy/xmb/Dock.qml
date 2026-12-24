@@ -7,8 +7,8 @@ Item {
     objectName: "dock"
     property var cats: []
     property int openIndex: -1
-    property real base: 56
-    property real gap: 14
+    property real base: 62
+    property real gap: 8
     property real pad: 18
     property real maxScale: 1.6
     property real reach: 150
@@ -18,7 +18,7 @@ Item {
     signal activated(int index, real centerX)
 
     width: pad * 2 + cats.length * slot - gap
-    height: base + 34
+    height: base + 28
 
     readonly property real peakScale: {
         var m = 1
@@ -81,7 +81,7 @@ Item {
             readonly property real s: dock.scaleAt(index)
             width: dock.base; height: dock.base
             x: dock.pad + index * dock.slot + dock.offsetAt(index)
-            y: dock.height - dock.base - 16
+            y: dock.height - dock.base - 14
             scale: s
             transformOrigin: Item.Bottom
             Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
@@ -89,12 +89,11 @@ Item {
             Tile {
                 anchors.fill: parent
                 glyph: cell.modelData.icon
-                tint: Palette.catTint(cell.modelData.id)
             }
             Rectangle {                      // "open" indicator dot
                 visible: dock.openIndex === cell.index
                 width: 5; height: 5; radius: 3; color: "#00e5ff"
-                anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 5 }
+                anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 3 }
             }
             Rectangle {                      // hover label
                 visible: dock.hovered && cell.s > 1.3

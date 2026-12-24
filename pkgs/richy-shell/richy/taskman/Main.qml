@@ -279,11 +279,12 @@ Window {
                 Rectangle {
                     id: tile
                     x: 10; anchors.verticalCenter: parent.verticalCenter
-                    width: 32; height: 32; radius: 8; color: "#101c2e"; border.color: "#244566"; border.width: 1
+                    width: 32; height: 32; radius: 8; color: ico.status === Image.Ready ? "transparent" : "#101c2e"
+                    border.color: "#244566"; border.width: ico.status === Image.Ready ? 0 : 1
                     Image {
                         id: ico
-                        anchors.fill: parent; anchors.margins: 3
-                        sourceSize.width: 48; sourceSize.height: 48; fillMode: Image.PreserveAspectFit
+                        anchors.fill: parent
+                        sourceSize.width: 96; sourceSize.height: 96; fillMode: Image.PreserveAspectFit
                         source: (win.tab === 1 && modelData.icon) ? "image://theme/" + modelData.icon : ""
                     }
                     Text { visible: ico.status !== Image.Ready; anchors.centerIn: parent

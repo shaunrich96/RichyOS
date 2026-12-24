@@ -125,7 +125,6 @@ Window {
         items: win.currentItems
         hint: win.categories.length ? Palette.hintFor(win.categories[win.cat].id) : ""
         glyph: win.categories.length ? win.categories[win.cat].icon : "apps"
-        tint: win.categories.length ? Palette.catTint(win.categories[win.cat].id) : "#888"
         current: win.sel
         onChosen: (item) => win.launchItem(item)
         onHoveredIndex: (i) => win.sel = i

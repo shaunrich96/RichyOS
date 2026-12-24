@@ -113,7 +113,7 @@ def test_a_program_that_fails_to_start_is_not_remembered(tmp_path, monkeypatch):
 
 
 def test_recent_row_has_its_own_icon_and_renders():
-    assert (Path(xmb.__file__).parent / "assets" / "recent.svg").is_file()
+    assert not xmb.find_icon("richy-recent").isNull()
     c = xmb.create_app(demo=True, size=(1280, 720))
     try:
         recent = {"id": "recent", "title": "Recent", "icon": "recent",

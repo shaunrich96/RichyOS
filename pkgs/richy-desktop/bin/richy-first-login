@@ -1,10 +1,35 @@
 #!/usr/bin/env bash
-# Runs once per user on first Plasma login: WhiteSur look, traffic-light buttons, macOS-style top bar.
+# Runs at every Plasma login but does its work once per user: WhiteSur look, our icons and font, traffic-light buttons,
+# macOS-style top bar. Someone who was set up before the icons and font changed gets just those, once.
 set -uo pipefail
 
-marker="${XDG_STATE_HOME:-$HOME/.local/state}/richy/first-login-done"
-[ -e "$marker" ] && exit 0
-mkdir -p "$(dirname "$marker")"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/richy"
+marker="$state/first-login-done"
+look="$state/look-2"            # icons "Richy" and the Inter font; a new number here reaches everyone again
+[ -e "$marker" ] && [ -e "$look" ] && exit 0
+mkdir -p "$state"
+
+setting() { kreadconfig6 --file kdeglobals --group "$1" --key "$2"; }
+ours() {  # ours <value> <pattern> : on the very first login everything is ours to set; later only what still has our old value
+  [ ! -e "$marker" ] || [[ -z "$1" || "$1" =~ $2 ]]
+}
+set_font() {  # set_font <group> <key> <font>
+  if ours "$(setting "$1" "$2")" '^(Exo 2|Orbitron),'; then kwriteconfig6 --file kdeglobals --group "$1" --key "$2" "$3"; fi
+}
+apply_look() {
+  if ours "$(setting Icons Theme)" '^WhiteSur'; then
+    # Plasma's own helper also tells the programs that are already open; without it they change at the next login.
+    if [ -x /usr/lib/plasma-changeicons ]; then /usr/lib/plasma-changeicons Richy >/dev/null 2>&1 || true; fi
+    kwriteconfig6 --file kdeglobals --group Icons --key Theme Richy
+  fi
+  set_font General font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font General menuFont "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font General toolBarFont "Inter,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font General smallestReadableFont "Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font WM activeFont "Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1"
+  dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:1 int32:0 2>/dev/null || true  # 1 = fonts
+  touch "$look"
+}
 
 # Wait (up to ~60 s) for plasmashell to appear on the session bus.
 for _ in $(seq 1 120); do
@@ -12,22 +37,18 @@ for _ in $(seq 1 120); do
   sleep 0.5
 done
 
+if [ -e "$marker" ]; then apply_look; exit 0; fi
+
 # Look-and-feel: pick the dark WhiteSur package if installed.
 laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | grep -i 'dark' | head -n1 | awk '{print $1}')
 [ -z "$laf" ] && laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | head -n1 | awk '{print $1}')
 [ -n "$laf" ] && plasma-apply-lookandfeel -a "$laf"
 
-# RichyOS colours (black + neon blue) go on top of WhiteSur, then icons and the black macOS cursor.
+# RichyOS colours (black + neon blue) go on top of WhiteSur, then icons, font and the black macOS cursor.
 plasma-apply-colorscheme RichyNeon
 kwriteconfig6 --file kdeglobals --group General --key AccentColor "0,229,255"
-kwriteconfig6 --file kdeglobals --group Icons --key Theme WhiteSur-dark
+apply_look
 plasma-apply-cursortheme macOS 2>/dev/null || true
-
-# Fonts: Exo 2 for the UI, Orbitron for window titles.
-kwriteconfig6 --file kdeglobals --group General --key font "Exo 2,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
-kwriteconfig6 --file kdeglobals --group General --key menuFont "Exo 2,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
-kwriteconfig6 --file kdeglobals --group General --key toolBarFont "Exo 2,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
-kwriteconfig6 --file kdeglobals --group WM --key activeFont "Orbitron,9,-1,5,700,0,0,0,0,0,0,0,0,0,0,1"
 
 # macOS-style window buttons on the left (close, minimise, maximise).
 kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft XIA

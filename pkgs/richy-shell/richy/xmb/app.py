@@ -20,8 +20,8 @@ SERVER_NAME = "richy-xmb"
 
 
 def demo_categories():
-    def mk(prefix, title, sub, argv=None):
-        return {"id": f"{prefix}:{title}", "title": title, "subtitle": sub, "icon": "",
+    def mk(prefix, title, sub, argv=None, icon=""):
+        return {"id": f"{prefix}:{title}", "title": title, "subtitle": sub, "icon": icon,
                 "argv": argv or [prefix, title]}
     return [
         {"id": "games", "title": "Games", "icon": "games", "items": [
@@ -35,23 +35,39 @@ def demo_categories():
                                                  ("Star Pilot 64", "Nintendo 64"), ("Night Circuit", "PlayStation"),
                                                  ("Iron Saga", "PlayStation 2"))]},
         {"id": "apps", "title": "Apps", "icon": "apps", "items": [
-            mk("gio", n, "") for n in ("Files", "Terminal", "Web Browser", "Text Editor")]},
+            mk("gio", n, "", icon=i) for n, i in (("Files", "richy-files"), ("Terminal", "richy-terminal"),
+                                                    ("Web Browser", "richy-web"), ("Text Editor", "richy-editor"))]},
         {"id": "settings", "title": "Settings", "icon": "settings", "items": [
-            mk("richy-run", "Run Windows Program…", "Install or open a .exe / .msi")]},
+            mk("richy-run", "Run Windows Program…", "Install or open a .exe / .msi", icon="richy-windows")]},
         {"id": "power", "title": "Power", "icon": "power", "items": [
-            mk("systemctl", n, "") for n in ("Sleep", "Log Out", "Restart", "Shut Down")]},
+            mk("systemctl", n, "", icon=i) for n, i in (("Sleep", "richy-sleep"), ("Log Out", "richy-logout"),
+                                                          ("Restart", "richy-restart"), ("Shut Down", "richy-shutdown"))]},
     ]
 
 
+# Where our own icons are: installed, or next to the sources when run from the repository.
+ICON_DIRS = (Path("/usr/share/icons/Richy"), HERE.parent.parent / "icons/Richy")
+
+
+def find_icon(name) -> QIcon:
+    """The active theme's icon (Richy on RichyOS, which falls back to WhiteSur), else our own whatever theme is chosen."""
+    icon = QIcon.fromTheme(name)
+    if icon.isNull() and "/" not in name:
+        for file in (d / sub / f"{name}.svg" for d in ICON_DIRS for sub in ("apps", "files")):
+            if file.is_file():
+                return QIcon(str(file))
+    return icon
+
+
 class ThemeIcons(QQuickImageProvider):
-    """image://theme/<name> -> icon from the active icon theme (WhiteSur on RichyOS)."""
+    """image://theme/<name> -> that icon, or nothing when no theme has it."""
 
     def __init__(self):
         super().__init__(QQuickImageProvider.ImageType.Pixmap)
 
     def requestPixmap(self, name, size, requested):
         side = requested.width() if requested.width() > 0 else 128
-        icon = QIcon.fromTheme(name)
+        icon = find_icon(name)
         return icon.pixmap(side, side) if not icon.isNull() else QPixmap()
 
 

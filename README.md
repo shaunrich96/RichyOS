@@ -12,7 +12,7 @@ emulators for the consoles a libretro core can't cover well. Everything can be d
 
 | Area | What |
 |---|---|
-| Desktop | Plasma 6 (Wayland), WhiteSur look + `RichyNeon` colour scheme (near-black, `#00e5ff` accent), traffic-light buttons on the left, top bar with menu/tray/clock, desktop clock. Orbitron (titles, clock) + Exo 2 (UI). Black macOS cursor (`apple_cursor`) |
+| Desktop | Plasma 6 (Wayland), WhiteSur look + `RichyNeon` colour scheme (near-black, `#00e5ff` accent), traffic-light buttons on the left, top bar with menu/tray/clock, desktop clock. Our own macOS-style icons (see [Icons and fonts](#icons-and-fonts)) and the Inter font. Black macOS cursor (`apple_cursor`) |
 | XMB | Dock at the bottom with icon magnification. Click an icon = XMB-style list. `Meta+X` (or tap Guide/Back on a pad) = full-screen XMB; on a pad the D-pad moves, A opens and B goes back. Categories: Recent, Games (Steam), Windows, Retro, Apps, Settings, Power, Running. **Recent** lists the last things you launched from the dock (only shown once there is one) |
 | Search | Spotlight-style overlay: apps, games, ROMs, files, settings, power, calculator, web. `Meta+Space` or the pad's Menu/Options/Start button. On a pad, **X** opens an on-screen keyboard (D-pad moves, A types, B closes it) |
 | Windows | `richy-run` + umu-launcher + Proton-GE, one Wine prefix per program (a generic file name such as `setup.exe` is told apart by the folder it sits in, so two different installers never share one); `.exe`/`.msi` registered with MIME and binfmt, so double-click or `./setup.exe` |
@@ -133,6 +133,22 @@ the ROM's tile; a ROM with no cover, or a missing or damaged database, just keep
    A ROM you move to another folder keeps its cover (it is found again by its fingerprint; a copy gets its own entry). Images over
    25 MiB are refused, and files over 64 MiB are fingerprinted from their size plus the first and last 4 MiB so a scan stays quick.
 
+### Icons and fonts
+The icon theme `Richy` holds our own macOS-style icons: the dock, the full-screen menu, Files, Search, the task manager, and Plasma's
+file manager, terminal, text editor, settings and screenshot apps. Every other app gets its icon from WhiteSur. The icons are drawn by
+`scripts/make_icons.py`: change that and run it again, rather than editing the SVG files.
+
+**Use an icon you downloaded**, for example from https://macosicons.com (their terms allow personal use on your own devices, but not
+shipping the icons in an OS, so RichyOS can't include them):
+1. Save it as a PNG in `~/.local/share/icons/Richy/custom/` (create the folder), named after the icon it replaces: `firefox.png`,
+   `steam.png`, `com.discordapp.Discord.png`. An app's icon name is on the `Icon=` line of its file in `/usr/share/applications/` or
+   `/var/lib/flatpak/exports/share/applications/`. The dock's own are `richy-games`, `richy-windows`, `richy-retro`, `richy-apps`,
+   `richy-settings`, `richy-power`, `richy-running` and `richy-recent`.
+2. Log out and in again. Delete the file to get the old icon back.
+
+The system font is **Inter** (SIL Open Font License). Apple's San Francisco fonts are not included: Apple's license doesn't allow
+redistributing them, or using them for the interface of a system that isn't Apple's.
+
 ### Boot splash
 Installing `richy-plymouth` only puts the theme on disk. To switch it on, run `sudo richy-plymouth-enable`: it adds `plymouth` to the
 `HOOKS` line of `/etc/mkinitcpio.conf` (right after `udev` or `systemd`; the old file is kept as `mkinitcpio.conf.richy-bak`),
@@ -222,8 +238,8 @@ count, so it needs a full clone, not a shallow one).
 
 ## Packages that are not in the official repos
 
-AUR: `pcsx2` (and its `rapidyaml`), `melonds`, `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
-`ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`.
+AUR: `pcsx2` (and its `rapidyaml`), `melonds`, `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`,
+`game-devices-udev`, `simpmusic-bin`, `paru-bin`.
 Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-apps`, `richy-metadata`, `richy-plymouth`, `richy-rcheevos` (vendored RetroAchievements `rcheevos`, MIT, in `third_party/`).
 
 ## Tested here
@@ -274,7 +290,7 @@ Everything below needs real hardware, your own files or an account, and none of 
 - Controller hardware: the pad-mouse through `/dev/uinput`, the 8BitDo 2C in either mode, PlayStation pads. The on-screen keyboard
   and XMB navigation were tested with key presses made by the tests, never with a real pad through the pad daemon. Several players
   were tested with stand-in controllers only.
-- The task manager and file manager on a real Plasma session (they were rendered offscreen); icons there are letter tiles.
+- The task manager and file manager on a real Plasma session (they were rendered offscreen).
 - **Your Lenovo Slim 7 14IMH9**: Wi-Fi, Bluetooth, audio and graphics rely on `linux-firmware`, `sof-firmware`, Mesa and
   Intel media drivers being current. Nothing here was run on that machine. Known gaps: no NVIDIA proprietary driver,
   no IPU6 webcam. If something doesn't work, `journalctl -b` and `dmesg | grep -i firmware` are the first places to look.
