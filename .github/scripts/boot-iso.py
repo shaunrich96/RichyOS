@@ -4,6 +4,7 @@
 1. "disc": boots like a PC would (UEFI, boot menu, no help) and takes pictures of the screen.
 2. "console": boots the same image with a serial console added, logs in there and asks what is running.
 Pictures, the console log and the report end up in OUTDIR; the exit code is 1 if something essential isn't running."""
+import base64
 import json
 import re
 import socket
@@ -66,8 +67,11 @@ class Machine:
                 return reply
 
     def picture(self, label):
-        print(self.name, "picture", label, self.command("screendump", filename=str(out / f"{self.name}-{label}.png"), format="png"),
-              flush=True)
+        """Saved as PNG; a small JPEG also goes into the job's log, so the result can be seen without the download."""
+        png = out / f"{self.name}-{label}.png"
+        print(self.name, "picture", label, self.command("screendump", filename=str(png), format="png"), flush=True)
+        jpeg = subprocess.run(["convert", str(png), "-resize", "960x", "-quality", "60", "jpeg:-"], capture_output=True).stdout
+        print(f"::group::{png.stem}.jpg\n" + base64.encodebytes(jpeg).decode() + "::endgroup::", flush=True)
 
     def wait_for(self, pattern, seconds):
         """Read the console until the pattern shows up after what was already read; None if it doesn't."""
@@ -107,17 +111,19 @@ def console():
     boot = out / "boot"
     boot.mkdir(exist_ok=True)
     subprocess.run(["bsdtar", "-xf", str(iso), "-C", str(boot)] + [KERNEL, INITRD, "boot", "loader"], check=False)
-    configs = "\n".join(f.read_text(errors="replace") for f in boot.rglob("*") if f.suffix in (".conf", ".cfg"))
-    options = re.search(r"archisobasedir=\S+(?: +archiso\S+=\S+| +cow_\S+=\S+)*", configs)
+    subprocess.run(["chmod", "-R", "u+w", str(boot)], check=True)
+    entries = [f.read_text() for f in sorted((boot / "loader/entries").glob("*linux.conf"))]
+    options = re.search(r"(?m)^options +(.*archisosearchuuid=.*)$", "\n".join(entries))
     if not options:
         sys.exit("no archiso boot options found in the image")
-    print("boot options:", options[0], flush=True)
+    print("boot options:", options[1], flush=True)
     vm = Machine("console", ["-kernel", str(boot / KERNEL), "-initrd", str(boot / INITRD),
-                             "-append", options[0] + " console=tty0 console=ttyS0,115200"])
+                             "-append", options[1] + " console=tty0 console=ttyS0,115200"])
     try:
         if not vm.wait_for(rb"login: ", 240):
             vm.picture("no-login")
-            sys.exit("no login prompt after four minutes; the console log says why")
+            print(vm.log.decode(errors="replace")[-6000:])
+            sys.exit("no login prompt after four minutes; the end of the console log is above")
         time.sleep(DESKTOP_WAIT)
         vm.picture("1-desktop")
         vm.serial.sendall(b"richy\n")

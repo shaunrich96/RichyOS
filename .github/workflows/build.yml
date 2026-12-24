@@ -159,7 +159,7 @@ jobs:
           path: out
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils ovmf libarchive-tools
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils ovmf libarchive-tools imagemagick
           sudo chmod 666 /dev/kvm
       - name: Start the ISO in a virtual machine
         run: python3 .github/scripts/boot-iso.py out/*.iso boot-test
