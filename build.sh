@@ -187,7 +187,7 @@ Session=richy-desktop.desktop
 [Theme]
 Current=breeze
 CursorTheme=macOS
-Font=Exo 2,10
+Font=Inter,10
 CONF
 
   # services: NetworkManager replaces releng's iwd + systemd-networkd

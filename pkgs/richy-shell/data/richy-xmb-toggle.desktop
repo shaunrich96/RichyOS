@@ -2,5 +2,5 @@
 Type=Application
 Name=Toggle RichyOS XMB
 Exec=richy-xmb --toggle
-Icon=applications-games
+Icon=richy-xmb
 NoDisplay=true

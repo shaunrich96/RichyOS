@@ -172,13 +172,14 @@ Window {
                     id: tile
                     x: 10; anchors.verticalCenter: parent.verticalCenter
                     width: 38; height: 38; radius: 9
-                    color: "#101c2e"
-                    border.color: "#244566"; border.width: 1
+                    readonly property bool framed: ico.status !== Image.Ready || modelData.icon.charAt(0) === "/"
+                    color: framed ? "#101c2e" : "transparent"
+                    border.color: "#244566"; border.width: framed ? 1 : 0
                     Image {
                         id: ico
-                        anchors.fill: parent; anchors.margins: 3
+                        anchors.fill: parent; anchors.margins: tile.framed ? 3 : 0
                         asynchronous: false
-                        sourceSize.width: 64; sourceSize.height: 64
+                        sourceSize.width: 128; sourceSize.height: 128
                         fillMode: Image.PreserveAspectFit
                         source: !modelData.icon ? "" : (modelData.icon.charAt(0) === "/" ? "file://" + modelData.icon
                                                                                           : "image://theme/" + modelData.icon)

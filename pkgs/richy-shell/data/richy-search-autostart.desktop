@@ -2,6 +2,6 @@
 Type=Application
 Name=RichyOS Search (background)
 Exec=richy-search --background
-Icon=system-search
+Icon=richy-search
 NoDisplay=true
 X-KDE-autostart-phase=2

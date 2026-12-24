@@ -23,17 +23,11 @@ def test_xmb_palette_is_black_with_blue_accents():
     for h in re.findall(r"#[0-9a-fA-F]{6}", months):
         r, g, b = rgb(h)
         assert b >= max(r, g), f"{h} is not blue-dominant"
-    tints = re.search(r"var TINTS = \{(.*?)\};", src, re.S).group(1)
-    for name, h in re.findall(r'(\w+):\s*"(#[0-9a-fA-F]{6})"', tints):
-        if name == "power":          # the one warning colour
-            continue
-        r, g, b = rgb(h)
-        assert b >= max(r, g), f"tint {name}={h} is not blue-dominant"
 
 
-def test_xmb_uses_the_futuristic_fonts_everywhere():
+def test_our_windows_use_the_system_fonts_everywhere():
     src = palette_js()
-    assert 'DISPLAY_FONT = "Orbitron"' in src and 'BODY_FONT = "Exo 2"' in src
+    assert 'DISPLAY_FONT = "Inter Display"' in src and 'BODY_FONT = "Inter"' in src
     for qml in XMB.glob("*.qml"):
         for n, line in enumerate(qml.read_text().splitlines(), 1):
             if "font.pixelSize" in line:
@@ -61,7 +55,7 @@ def test_first_login_applies_neon_scheme_after_whitesur_black_macos_cursor_and_f
     s = (DESK / "bin/richy-first-login").read_text()
     assert s.index("plasma-apply-lookandfeel -a") < s.index("plasma-apply-colorscheme RichyNeon")
     assert "plasma-apply-cursortheme macOS" in s
-    assert "Exo 2" in s and "Orbitron" in s
+    assert s.index("plasma-apply-lookandfeel -a") < s.rindex("\napply_look") and "Inter," in s
 
 
 def test_cursor_defaults_everywhere_are_black_macos():

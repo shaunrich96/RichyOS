@@ -7,7 +7,6 @@ Rectangle {
     property var items: []
     property string hint: ""
     property string glyph: "apps"
-    property color tint: "#888"
     property int current: 0
     signal chosen(var item)
     signal hoveredIndex(int i)
@@ -51,7 +50,7 @@ Rectangle {
                 id: tile
                 x: 8; anchors.verticalCenter: parent.verticalCenter
                 width: 38; height: 38
-                glyph: list.glyph; tint: list.tint; icon: row.modelData.icon
+                glyph: list.glyph; icon: row.modelData.icon
             }
             Column {
                 anchors { left: tile.right; leftMargin: 12; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }

@@ -26,10 +26,6 @@ Window {
     property var places: host ? host.places : []
     readonly property color dim: "#6f8bab"
     readonly property color panel: "#0b1424"
-    readonly property var tints: ({ folder: "#2f6bff", image: "#19c9ff", video: "#7a5cff", audio: "#ff8a3b", rom: "#00e5ff",
-                                    windows: "#00b4ff", archive: "#d1a000", android: "#3ddc84", text: "#7d8aa5", file: "#4d6a8c" })
-    readonly property var badges: ({ folder: "DIR", image: "IMG", video: "VID", audio: "AUD", rom: "ROM", windows: "EXE",
-                                     archive: "ZIP", android: "APK", text: "TXT", file: "FILE" })
 
     function isSelected(i) { return selection.indexOf(i) >= 0 }
     function toggleSel(i) {
@@ -228,10 +224,8 @@ Window {
                 width: placeList.width; height: 42; radius: 10
                 color: here ? "#16304d" : "transparent"
                 border.color: win.zone === "places" && index === win.placeSel ? Palette.NEON : "transparent"; border.width: 1
-                Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 6
-                            color: "#101c2e"; border.color: "#244566"; border.width: 1
-                            Text { anchors.centerIn: parent; text: modelData.label.charAt(0); color: Palette.NEON
-                                   font.family: Palette.DISPLAY_FONT; font.pixelSize: 12 } }
+                Image { x: 7; anchors.verticalCenter: parent.verticalCenter; width: 28; height: 28; sourceSize: Qt.size(84, 84)
+                        source: "image://theme/richy-place-" + modelData.icon }
                 Text { x: 42; width: parent.width - 50; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
                        text: modelData.label; color: here ? "#eaf6ff" : "#a9c4e0"; font.family: Palette.BODY_FONT; font.pixelSize: 16 }
                 MouseArea { anchors.fill: parent; onClicked: win.goTo(modelData.path) }
@@ -273,12 +267,8 @@ Window {
                 color: win.isSelected(index) ? "#12365a" : (index % 2 ? "#08101c" : "transparent")
                 border.color: index === win.cur && win.zone === "list" ? Palette.NEON : "transparent"; border.width: 1
                 opacity: modelData.hidden ? 0.6 : 1
-                Rectangle {
-                    x: 8; anchors.verticalCenter: parent.verticalCenter; width: 34; height: 28; radius: 7
-                    color: "#101c2e"; border.color: win.tints[modelData.kind] || "#4d6a8c"; border.width: 1
-                    Text { anchors.centerIn: parent; text: win.badges[modelData.kind] || "FILE"
-                           color: win.tints[modelData.kind] || "#4d6a8c"; font.family: Palette.DISPLAY_FONT; font.pixelSize: 8 }
-                }
+                Image { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 34; height: 34; sourceSize: Qt.size(102, 102)
+                        source: "image://theme/richy-kind-" + modelData.kind }
                 Column {
                     x: 54; width: parent.width - 54 - 340; anchors.verticalCenter: parent.verticalCenter
                     Text { width: parent.width; text: modelData.name; elide: Text.ElideMiddle; color: "#eaf6ff"

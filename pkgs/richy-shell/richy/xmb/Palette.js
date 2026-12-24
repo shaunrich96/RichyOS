@@ -16,15 +16,11 @@ var MONTHS = [
     ["#0d2f8c", "#000000", "#70d0ff"],  // Dec
 ];
 
-var DISPLAY_FONT = "Orbitron";   // titles, clock
-var BODY_FONT = "Exo 2";         // everything else
+var DISPLAY_FONT = "Inter Display";   // titles, clock
+var BODY_FONT = "Inter";              // everything else
 var NEON = "#00e5ff";
 
 function month(m) { return MONTHS[((m % 12) + 12) % 12]; }
-
-var TINTS = { games: "#2f6bff", windows: "#00b4ff", retro: "#7a5cff", apps: "#00e5ff", settings: "#5f7ea8",
-              power: "#ff3b6b", running: "#19c9ff", recent: "#3fa9ff" };
-function catTint(id) { return TINTS[id] || "#7d7d85"; }
 
 var HINTS = {
     games: "No Steam games found yet. Install or sign in to Steam and they will show up here.",

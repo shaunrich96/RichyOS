@@ -1,0 +1,5 @@
+post_upgrade() {
+  # The sign-in screen's font, on machines set up when it was Exo 2. A font the owner picked is left alone.
+  local conf=/etc/sddm.conf.d/richy.conf
+  if [ -f "$conf" ]; then sed -i 's/^Font=Exo 2,10$/Font=Inter,10/' "$conf"; fi
+}

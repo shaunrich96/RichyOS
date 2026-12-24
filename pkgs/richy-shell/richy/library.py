@@ -270,19 +270,19 @@ def scan_apps(dirs) -> list:
 
 def _settings(env: Paths):
     return [
-        _item("set:run-windows", "Run Windows Program…", "Install or open a .exe / .msi", ["richy-run", "--pick"]),
-        _item("set:fullscreen", "Full-screen XMB", "Toggle the full menu", ["richy-xmb", "--toggle"]),
-        _item("set:roms", "Open ROM Folder", str(env.rom_root), ["xdg-open", str(env.rom_root)]),
-        _item("set:system", "System Settings", "", ["systemsettings"]),
+        _item("set:run-windows", "Run Windows Program…", "Install or open a .exe / .msi", ["richy-run", "--pick"], "richy-windows"),
+        _item("set:fullscreen", "Full-screen XMB", "Toggle the full menu", ["richy-xmb", "--toggle"], "richy-xmb"),
+        _item("set:roms", "Open ROM Folder", str(env.rom_root), ["xdg-open", str(env.rom_root)], "richy-place-games"),
+        _item("set:system", "System Settings", "", ["systemsettings"], "richy-settings"),
     ]
 
 
 def _power():
     return [
-        _item("pwr:sleep", "Sleep", "", ["systemctl", "suspend"]),
-        _item("pwr:logout", "Log Out", "", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "logout"]),
-        _item("pwr:reboot", "Restart", "", ["systemctl", "reboot"]),
-        _item("pwr:off", "Shut Down", "", ["systemctl", "poweroff"]),
+        _item("pwr:sleep", "Sleep", "", ["systemctl", "suspend"], "richy-sleep"),
+        _item("pwr:logout", "Log Out", "", ["qdbus6", "org.kde.Shutdown", "/Shutdown", "logout"], "richy-logout"),
+        _item("pwr:reboot", "Restart", "", ["systemctl", "reboot"], "richy-restart"),
+        _item("pwr:off", "Shut Down", "", ["systemctl", "poweroff"], "richy-shutdown"),
     ]
 
 

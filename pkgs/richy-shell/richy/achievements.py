@@ -629,7 +629,7 @@ def _spawn(argv, **kw):
 
 
 class Toaster:
-    STOCK_ICON = "applications-games"
+    STOCK_ICON = "richy-trophy"
     PLAYERS = ("pw-play", "paplay", "aplay")
 
     def __init__(self, run=_spawn, fetch=http_get, cache_dir=None, which=shutil.which, threaded=True):

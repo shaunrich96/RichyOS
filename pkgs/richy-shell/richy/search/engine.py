@@ -16,9 +16,14 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
+from ..files.model import kind_of as file_kind
+
 KIND_BY_PREFIX = {"steam": "game", "rom": "game", "vita": "game", "heroic": "game", "win": "windows",
                   "app": "app", "set": "setting", "pwr": "power", "file": "file"}
 KIND_BIAS = {"game": 30, "windows": 25, "app": 20, "setting": 5, "power": 0, "file": -10, "item": 0}
+# What an item without a picture of its own shows (files: by what kind of file they are).
+ICON_BY_PREFIX = {"steam": "richy-games", "heroic": "richy-games", "rom": "richy-retro", "vita": "richy-retro", "win": "richy-windows",
+                  "app": "richy-apps", "set": "richy-settings", "pwr": "richy-power"}
 EMPTY_QUERY_ORDER = ("game", "windows", "app", "setting", "power")
 _PLAIN_NUMBER = re.compile(r"^\s*[+-]?\d+(\.\d+)?\s*$")
 
@@ -160,8 +165,15 @@ def kind_of(item_id: str) -> str:
     return KIND_BY_PREFIX.get(item_id.split(":", 1)[0], "item")
 
 
+def icon_of(it: dict) -> str:
+    prefix = it["id"].split(":", 1)[0]
+    if it.get("icon"):
+        return it["icon"]
+    return f"richy-kind-{file_kind(it['title'])}" if prefix == "file" else ICON_BY_PREFIX.get(prefix, "")
+
+
 def _result(it: dict, kind: str, score: float) -> dict:
-    return {"id": it["id"], "title": it["title"], "subtitle": it.get("subtitle", ""), "icon": it.get("icon", ""),
+    return {"id": it["id"], "title": it["title"], "subtitle": it.get("subtitle", ""), "icon": icon_of(it),
             "argv": list(it["argv"]), "kind": kind, "score": round(score, 2)}
 
 
@@ -190,9 +202,9 @@ class Index:
         out = [_result(it, kind, s) for s, it, kind in scored[:limit]]
         value = None if _PLAIN_NUMBER.match(q) else calc(q)
         if value is not None:
-            out.insert(0, {"id": "calc", "title": value, "subtitle": f"{q} =  (Enter copies)", "icon": "accessories-calculator",
+            out.insert(0, {"id": "calc", "title": value, "subtitle": f"{q} =  (Enter copies)", "icon": "richy-calculator",
                            "argv": ["wl-copy", value], "kind": "calc", "score": 9999})
-        out.append({"id": "web", "title": f"Search the web for “{q}”", "subtitle": "DuckDuckGo", "icon": "internet-web-browser",
+        out.append({"id": "web", "title": f"Search the web for “{q}”", "subtitle": "DuckDuckGo", "icon": "richy-web",
                     "argv": ["xdg-open", "https://duckduckgo.com/?q=" + quote(q, safe="")], "kind": "web", "score": 0})
         return out
 

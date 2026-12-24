@@ -3,6 +3,6 @@ Type=Application
 Name=RichyOS XMB
 Exec=richy-xmb
 Comment=Game and app dock
-Icon=applications-games
+Icon=richy-xmb
 Categories=System;
 StartupWMClass=richy-xmb
