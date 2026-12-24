@@ -312,6 +312,9 @@ class FakeClient:
         self.sent.append(activity)
         return True
 
+    def poll(self):
+        return self.connected
+
     def close(self):
         self.connected = False
 
@@ -435,3 +438,32 @@ def test_melonds_shows_the_nintendo_ds_game_and_ignores_a_launcher_with_no_rom()
     games = detect([["melonDS", "/g/Mario Kart DS (USA).nds"], ["/usr/bin/melonds", "/g/Pokemon Black.nds"]])
     assert [(g.name, g.system) for g in games] == [("Mario Kart DS", "Nintendo DS"), ("Pokemon Black", "Nintendo DS")]
     assert detect([["melonDS"]]) == []
+
+
+def test_poll_notices_that_discord_went_away_without_waiting_and_answers_its_pings(runtime):
+    srv = FakeDiscord(runtime / "discord-ipc-0")
+    d = presence.Discord("1", env={"XDG_RUNTIME_DIR": str(runtime)})
+    assert d.connect() is True
+    assert d.poll() is True and d.connected                       # nothing to read: still connected, and it did not block
+    srv.conns[0].sendall(presence.encode(presence.OP_PING, {"n": 1}))
+    assert wait_for(lambda: d.poll() is True)                     # a ping is answered, not mistaken for trouble
+    srv.drop_clients()
+    assert wait_for(lambda: d.poll() is False) and not d.connected
+    d.close()
+    srv.close()
+
+
+def test_a_game_is_shown_again_after_discord_restarts_even_though_the_game_did_not_change(runtime):
+    srv = FakeDiscord(runtime / "discord-ipc-0")
+    client = presence.Discord("1", env={"XDG_RUNTIME_DIR": str(runtime)})
+    box = [presence.Game("Hades", "Windows", pid=9)]
+    d = make_daemon(client, box)
+    d.tick()
+    assert wait_for(lambda: len(srv.frames) == 1)
+    srv.drop_clients()                                            # Discord restarted; the same game is still running
+    import time
+    time.sleep(0.1)
+    d.tick()
+    assert wait_for(lambda: len(srv.frames) == 2) and srv.frames[1]["args"]["activity"]["details"] == "Hades"
+    client.close()
+    srv.close()

@@ -116,6 +116,38 @@ class Discord:
             s.close()
         return False
 
+    def poll(self) -> bool:
+        """Notice, without waiting, that Discord went away while we had nothing to send (and answer its pings).
+        Returns whether the connection is still there."""
+        if self._sock is None:
+            return False
+        sock = self._sock
+        try:
+            sock.setblocking(False)
+            try:
+                while True:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        raise ConnectionError("Discord closed the connection")
+                    self._buf += chunk
+            except BlockingIOError:
+                pass
+            finally:
+                sock.settimeout(self.timeout)
+            while True:
+                frame = decode(self._buf)
+                if not frame:
+                    break
+                op, payload, self._buf = frame
+                if op == OP_PING:
+                    sock.sendall(encode(OP_PONG, payload))
+                elif op == OP_CLOSE:
+                    raise ConnectionError("Discord closed the connection")
+        except (OSError, ValueError):
+            self.close()
+            return False
+        return True
+
     def set_activity(self, activity, pid=None) -> bool:
         if self._sock is None:
             return False
@@ -325,6 +357,8 @@ class Daemon:
 
     def tick(self) -> None:
         self._current = self._pick(self.detect(self.scan()))
+        if self.client.connected:
+            self.client.poll()                    # Discord may have quit and come back since the game last changed
         if not self.client.connected:
             if not self.client.connect():
                 return                            # Discord is not running: try again next tick
