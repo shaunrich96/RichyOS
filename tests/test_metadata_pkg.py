@@ -646,3 +646,55 @@ def test_the_launcher_icon_is_one_the_package_installs(tmp_path):
     import xml.etree.ElementTree as ET
     root = ET.parse(svg).getroot()                      # a real, well-formed picture
     assert root.tag.endswith("svg") and root.get("viewBox")
+
+
+def test_a_rom_moved_to_another_folder_keeps_its_cover_on_the_dock(scraper, tmp_path):
+    """The scraper finds a moved ROM again by its hash; the dock looks covers up by path, so the row must follow the file."""
+    from richy import library
+    old, new = tmp_path / "Games/ROMs/snes/Zelda.sfc", tmp_path / "Games/ROMs/snes/RPG/Zelda.sfc"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"rom")
+    cover = tmp_path / "zelda.png"
+    cover.write_bytes(b"png")
+    cache = scraper.MetadataCache()
+    cache.set(str(old), "h1", scraper.GameMetadata(source="igdb", source_id="42", name="Zelda", local_cover=str(cover)))
+    new.parent.mkdir(parents=True)
+    old.rename(new)
+    assert cache.get(str(new), "h1").name == "Zelda"                      # found by hash, as before
+    assert library.cover_for(cache.db_path, new) == str(cover)            # and now the dock finds it by the new path
+    assert [p for p, _ in cache.get_all()] == [str(new)]                  # one row, not a stale one plus a new one
+
+
+def test_a_copy_of_a_rom_gets_its_own_row_and_the_original_keeps_its_cover(scraper, tmp_path):
+    from richy import library
+    a, b = tmp_path / "Games/ROMs/snes/Zelda.sfc", tmp_path / "Games/ROMs/snes/Zelda copy.sfc"
+    a.parent.mkdir(parents=True)
+    a.write_bytes(b"rom")
+    b.write_bytes(b"rom")
+    cover = tmp_path / "zelda.png"
+    cover.write_bytes(b"png")
+    cache = scraper.MetadataCache()
+    cache.set(str(a), "h1", scraper.GameMetadata(source="igdb", source_id="42", name="Zelda", local_cover=str(cover)))
+    assert cache.get(str(b), "h1").name == "Zelda"
+    assert library.cover_for(cache.db_path, a) == str(cover) and library.cover_for(cache.db_path, b) == str(cover)
+    assert sorted(p for p, _ in cache.get_all()) == sorted([str(a), str(b)])
+
+
+def test_looking_a_rom_up_by_hash_never_overwrites_another_roms_row(scraper, tmp_path):
+    a, b = tmp_path / "a.sfc", tmp_path / "b.sfc"
+    b.write_bytes(b"rom")
+    cache = scraper.MetadataCache()
+    cache.set(str(a), "h1", scraper.GameMetadata(source="igdb", source_id="1", name="A"))        # a.sfc is gone
+    cache.set(str(b), "h1", scraper.GameMetadata(source="igdb", source_id="2", name="B"))        # b.sfc has its own row
+    assert cache.get(str(b), "h1").name == "B"                                         # its own row wins over a stale one
+    assert {p: m.name for p, m in cache.get_all()} == {str(a): "A", str(b): "B"}
+
+
+def test_a_different_rom_saved_over_the_same_file_name_is_not_given_the_old_games_metadata(scraper, tmp_path):
+    rom = tmp_path / "Game.sfc"
+    rom.write_bytes(b"new")
+    cache = scraper.MetadataCache()
+    cache.set(str(rom), "old-hash", scraper.GameMetadata(source="igdb", source_id="1", name="Old Game"))
+    assert cache.get(str(rom), "new-hash") is None                   # new content: look it up again
+    assert cache.get(str(rom), "old-hash").name == "Old Game"
+    assert cache.get(str(rom)).name == "Old Game"                    # a path-only lookup (the dock) still works

@@ -660,26 +660,35 @@ class MetadataCache:
             """)
     
     def get(self, rom_path: str, rom_hash: str = "") -> Optional[GameMetadata]:
+        """The metadata for a ROM: by its own path first, else (when a hash is given) by hash.
+
+        A hash hit at another path means the file was moved or copied. The dock looks covers up by path, so the row
+        follows a moved file (the old path no longer exists) or is copied for a copy (the old one still does)."""
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            if rom_hash:
-                row = conn.execute(
-                    "SELECT metadata_json FROM metadata WHERE rom_hash = ?",
-                    (rom_hash,)
-                ).fetchone()
-            else:
-                row = conn.execute(
-                    "SELECT metadata_json FROM metadata WHERE rom_path = ?",
-                    (rom_path,)
-                ).fetchone()
-            
+            row = conn.execute("SELECT * FROM metadata WHERE rom_path = ?", (rom_path,)).fetchone()
+            if row is not None and rom_hash and row["rom_hash"] not in ("", None, rom_hash):
+                row = None                 # other content under the same name: not this row's game
+            if row is None and rom_hash:
+                row = conn.execute("SELECT * FROM metadata WHERE rom_hash = ? ORDER BY updated_at DESC",
+                                   (rom_hash,)).fetchone()
+                if row is not None and row["rom_path"] != rom_path:
+                    if Path(row["rom_path"]).exists():
+                        conn.execute(
+                            """INSERT OR IGNORE INTO metadata (rom_path, rom_hash, metadata_json, provider, source_id,
+                                   matched_by, confidence, fetched_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            (rom_path, row["rom_hash"], row["metadata_json"], row["provider"], row["source_id"],
+                             row["matched_by"], row["confidence"], row["fetched_at"], row["updated_at"]))
+                    else:
+                        conn.execute("UPDATE OR IGNORE metadata SET rom_path = ? WHERE rom_path = ?",
+                                     (rom_path, row["rom_path"]))
             if row and row["metadata_json"]:
                 try:
                     return GameMetadata.from_dict(json.loads(row["metadata_json"]))
                 except Exception:
                     pass
         return None
-    
+
     def set(self, rom_path: str, rom_hash: str, metadata: GameMetadata):
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
