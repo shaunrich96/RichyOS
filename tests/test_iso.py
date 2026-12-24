@@ -279,6 +279,23 @@ def test_an_aur_recipe_gets_the_signing_keys_it_names(arch_tools):
     assert log == [f"gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys {key}", "makepkg signed"]
 
 
+def test_an_aur_package_never_ends_up_without_a_version_number(arch_tools, tmp_path):
+    (tmp_path / "src/iso/aur-packages.txt").write_text("emulator\n")
+    recipe = arch_tools.build / "aur/emulator"
+    recipe.mkdir(parents=True)
+    (recipe / "PKGBUILD").write_text("pkgver=r4066\npkgver() { echo r.; }\n")      # the lookup got no answer
+    (tmp_path / "bin/git").write_text('#!/usr/bin/env bash\nprintf "pkgver=r4066\\npkgver() { echo r.; }\\n" > "$2/PKGBUILD"\n')
+    (tmp_path / "bin/makepkg").write_text("""#!/usr/bin/env bash
+source ./PKGBUILD
+if [ "$1" = --packagelist ]; then echo "$PKGDEST/emulator-$pkgver-1.pkg.tar.zst"; exit; fi
+if declare -F pkgver >/dev/null; then pkgver="$(pkgver)"; sed -i "s/^pkgver=.*/pkgver=$pkgver/" PKGBUILD; fi
+touch "$PKGDEST/emulator-$pkgver-1.pkg.tar.zst"
+""")
+    r, _ = arch_tools("aur")
+    assert r.returncode == 0, r.stderr
+    assert [f.name for f in (arch_tools.build / "repo").glob("*.zst")] == ["emulator-r4066-1.pkg.tar.zst"]
+
+
 def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):
     r, _ = arch_tools("repo")
     assert r.returncode == 0, r.stderr
