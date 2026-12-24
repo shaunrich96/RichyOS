@@ -8,7 +8,7 @@ GAMES = {"nes": "Super Mario Bros. 3 (USA)", "snes": "Super Metroid (Japan, USA)
          "gbc": "Pokemon - Crystal Version (USA, Europe) (Rev 1)", "gba": "Metroid Fusion (USA)", "nds": "Mario Kart DS (USA)",
          "n64": "Super Mario 64 (USA)", "gamecube": "Super Mario Sunshine (USA)", "wii": "Super Mario Galaxy (USA)",
          "genesis": "Sonic The Hedgehog 2 (World)", "ps1": "Crash Bandicoot (USA)", "ps2": "God of War (USA)",
-         "psp": "Patapon (USA)", "vita": "Gravity Rush (USA)", "xbox": "Halo - Combat Evolved (USA)"}
+         "psp": "Patapon (USA)", "vita": "Persona 4 Golden (USA)", "xbox": "Halo - Combat Evolved (USA)"}
 spec = importlib.util.spec_from_file_location("metadata", Path(__file__).parents[2] / "pkgs/richy-metadata/scraper/metadata.py")
 scraper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scraper)
