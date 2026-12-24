@@ -96,7 +96,7 @@ def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
     deps = meta["DEPENDS"].split()
     for d in ("pyside6", "python-pysdl2", "umu-launcher", "libretro-nestopia", "libretro-snes9x",
               "libretro-genesis-plus-gx", "libretro-mupen64plus-next", "libretro-beetle-psx",
-              "libretro-beetle-psx-hw", "python-evdev", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "proton-ge-custom-bin", "libarchive", "kdialog", "dolphin-emu",
+              "libretro-beetle-psx-hw", "python-evdev", "libretro-gambatte", "libretro-mgba", "ppsspp", "vita3k-bin", "pcsx2", "melonds", "proton-ge-custom-bin", "libarchive", "kdialog", "dolphin-emu",
               "wl-clipboard", "game-devices-udev"):
         assert d in deps, d
     assert "retroarch" not in deps and not any(d.startswith("retroarch") for d in deps)
@@ -396,13 +396,8 @@ def test_file_manager_is_packaged_opens_folders_by_default_and_has_its_shortcut(
     assert cp["services][richy-files.desktop"]["_launch"] == "Meta+E"
 
 
-def test_shell_package_lists_melonds_as_optional_and_says_it_comes_from_the_aur():
-    out = subprocess.run(["bash", "-c", 'source "$1"; printf "%s\\n" "${optdepends[@]}"', "bash", str(SHELL / "PKGBUILD")],
-                         capture_output=True, text=True)
-    assert out.returncode == 0, out.stderr
-    line = next((l for l in out.stdout.splitlines() if l.startswith("melonds:")), "")
-    assert line, out.stdout
-    assert "AUR" in line                               # the official repos only carry libretro-melonds
+def test_melonds_is_built_from_the_aur_because_the_official_repos_only_have_its_libretro_core():
+    assert "melonds" in (ROOT / "iso/aur-packages.txt").read_text().split()
 
 
 def test_pcsx2s_own_aur_dependency_is_built_and_installed_before_it():

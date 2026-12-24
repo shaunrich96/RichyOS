@@ -95,9 +95,8 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
 - **BIOS** (not included, bring your own): PS1 → `~/Games/BIOS/scph*.bin`; PS2 → a BIOS image in `~/Games/BIOS/ps2/`;
   original Xbox → the MCPX boot ROM, flash BIOS and a hard-disk image in `~/Games/BIOS/xbox/`. GameCube/Wii need none.
 - **Nintendo DS**: `.nds` through the standalone **melonDS**, started fullscreen with `melonDS -f <rom>` (`-f` exists since melonDS 0.9.5:
-  https://melonds.kuribo64.net/comments.php?id=174). It is an optional dependency of `richy-shell` and lives in the **AUR**
-  (`melonds`, or `melonds-git`), not in the official repos, so install it yourself. melonDS needs BIOS and firmware files dumped from
-  a real console: set them up once in its settings.
+  https://melonds.kuribo64.net/comments.php?id=174). It comes from the **AUR**
+  (`melonds`) and is built into RichyOS. melonDS has its own replacement for the console's BIOS, so most games need no extra files.
 - **PSP**: `.iso`/`.cso`; a `.pbp` counts as PS1 unless it sits in a `psp/` folder.
 - **GameCube / Wii**: `.iso .gcm .gcz .ciso .tgc .rvz .wbfs .wia .wad` through Dolphin. **Xbox 360 is not supported** (no usable emulator).
 - **Vita**: install the game once in Vita3K (`.vpk`/`.zip`/`.pkg` open its installer, firmware needed); it then shows in the XMB.
@@ -222,8 +221,8 @@ count, so it needs a full clone, not a shallow one).
 
 ## Packages that are not in the official repos
 
-AUR: `pcsx2` (and its `rapidyaml`), `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
-`ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`; `melonds` (or `melonds-git`) for Nintendo DS; the official `extra` repo only has the `libretro-melonds` core, which this build does not use.
+AUR: `pcsx2` (and its `rapidyaml`), `melonds`, `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
+`ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`.
 Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-apps`, `richy-metadata`, `richy-plymouth`, `richy-rcheevos` (vendored RetroAchievements `rcheevos`, MIT, in `third_party/`).
 
 ## Tested here

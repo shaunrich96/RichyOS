@@ -18,6 +18,7 @@ get stjanovitz/tilefinch/releases/download/v0.1.68/tilefinch-v0.1.68-psp.zip "$w
 unzip -q "$work/psp.zip" -d "$work/psp"
 mkdir -p "$roms/psp/Tilefinch"
 cp -r "$(dirname "$(find "$work/psp" -iname eboot.pbp | head -n1)")/." "$roms/psp/Tilefinch/"
+get DS-Homebrew/GodMode9i/releases/latest/download/GodMode9i.nds "$roms/nds/GodMode9i.nds"
 get saulfabregwiivc/FCEUXTX/releases/download/1.1.7/FCEUXTX-1.1.7-GameCube.zip "$work/gc.zip"
 unzip -q "$work/gc.zip" -d "$work/gc"
 cp "$(find "$work/gc" -iname '*.dol' | head -n1)" "$work/disc/homebrew.dol"      # not a disc image: started by hand in the test
@@ -68,7 +69,6 @@ printf 'FILE "disc.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n' 
 head -c 2352000 /dev/zero > "$roms/ps1/disc.bin"
 truncate -s 1M "$roms/ps2/No BIOS.iso"
 truncate -s 1M "$roms/xbox/No BIOS.xiso"
-truncate -s 1M "$roms/nds/No emulator.nds"
 
 genisoimage -quiet -J -r -V RICHYTEST -o "$out" "$work/disc"
 find "$work/disc" -type f -printf '%10s %P\n'
