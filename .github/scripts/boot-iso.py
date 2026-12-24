@@ -29,6 +29,7 @@ ESSENTIAL = {"login screen service": "systemctl is-active sddm",
              "search": "pgrep -u richy -f richy-search",
              "network": "systemctl is-active NetworkManager",
              "sounds": "richy-sounds play select && richy-sounds play startup",
+             "icons": "kreadconfig6 --file kdeglobals --group Icons --key Theme | grep -x Richy",
              "notification sounds": "kreadconfig6 --file kdeglobals --group Sounds --key Theme | grep -x Richy"}
 INSTALLER = "command -v archinstall richy-finish-install"
 REPORT = ["systemctl --failed --no-legend --plain", "systemctl --user --failed --no-legend --plain",
