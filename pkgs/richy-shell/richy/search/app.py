@@ -81,6 +81,8 @@ class Host(QObject):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
             print(f"richy-search: cannot start {r['argv'][0]}: {e}", file=sys.stderr)
+            return
+        library.remember_launched(library.Paths.default(), r["argv"])      # games started here count for the Recent row
 
 
 @dataclass

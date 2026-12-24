@@ -258,3 +258,22 @@ def test_empty_trash_tells_you_when_something_could_not_be_deleted(ctx, monkeypa
                         if self.name == "notes.txt" else real(self, missing_ok=missing_ok))
     ctx.host.emptyTrash()
     assert "could not be deleted" in ctx.host.lastMessage and names(ctx) == ["notes.txt"]
+
+
+def test_opening_a_rom_from_the_file_manager_puts_it_in_the_recent_row(ctx, monkeypatch):
+    from richy import library
+    home = Path(ctx.host.path).parent
+    env = library.Paths(home=home, steam_roots=[], rom_root=home / "Games/ROMs", windows_registry=home / "w.json",
+                        app_dirs=[], vita_root=None, recent_file=home / "state/recent.json")
+    monkeypatch.setattr(library.Paths, "default", classmethod(lambda cls: env))
+    monkeypatch.setattr(files.subprocess, "Popen", lambda argv, **kw: None)
+    ctx.host.dry_run = False
+    ctx.host.go(str(home / "Games/ROMs/snes"))
+    _settle(100)
+    ctx.host.activate(names(ctx).index("Pixel Quest.sfc"))
+    cats = library.build_categories(env)
+    assert cats[0]["id"] == "recent" and [i["title"] for i in cats[0]["items"]] == ["Pixel Quest"]
+    ctx.host.go(str(home / "Documents"))                 # an ordinary document is never added
+    _settle(100)
+    ctx.host.activate(names(ctx).index("notes.txt"))
+    assert [i["title"] for i in library.build_categories(env)[0]["items"]] == ["Pixel Quest"]

@@ -140,6 +140,36 @@ def scan_vita(vita_root) -> list:
     return sorted(items, key=lambda i: i["title"].lower())
 
 
+def _vita_launcher_id(path: Path):
+    """The title ID on the first line of a .psvita launcher file, or None."""
+    try:
+        for line in path.read_text(errors="ignore").splitlines():
+            if line.strip():
+                m = re.fullmatch(r"[A-Z]{4}\d{5}", line.strip())
+                return m.group(0) if m else None
+    except OSError:
+        pass
+    return None
+
+
+def scan_retro(rom_root, metadata_db, vita_root) -> list:
+    """ROMs plus the games installed in Vita3K.  A .psvita launcher file for a game that is also installed is the same
+    game, so it is listed once (the installed entry, which carries the title from the game itself)."""
+    roms, vita = scan_roms(rom_root, metadata_db), scan_vita(vita_root)
+    installed = {i["id"][len("vita:"):]: i for i in vita}
+    kept = []
+    for it in roms:
+        argv = it["argv"]
+        if len(argv) == 2 and argv[1].lower().endswith(".psvita"):
+            twin = installed.get(_vita_launcher_id(Path(argv[1])))
+            if twin is not None:
+                if it["icon"] and not twin["icon"]:
+                    twin["icon"] = it["icon"]               # keep a cover that was fetched for the launcher file
+                continue
+        kept.append(it)
+    return kept + vita
+
+
 def _scraped_covers(db) -> dict:
     """{rom path: cover picture} from the richy-metadata scraper's cache; {} when it is missing or unreadable.
 
@@ -165,6 +195,16 @@ def _scraped_covers(db) -> dict:
     return covers
 
 
+def _orphan_covers(covers: dict) -> dict:
+    """{file name: cover} for scraper rows whose ROM is no longer at the path they name (it was moved or renamed folder),
+    only where one name means one cover; the tile of a ROM that is still where the row says is never touched by this."""
+    by_name = {}
+    for rom_path, cover in covers.items():
+        if not os.path.lexists(rom_path):
+            by_name.setdefault(Path(rom_path).name, set()).add(cover)
+    return {name: next(iter(found)) for name, found in by_name.items() if len(found) == 1}
+
+
 def cover_for(db, rom) -> str:
     """The cover picture the scraper saved for this ROM, or ""."""
     return _scraped_covers(db).get(str(rom), "")
@@ -175,6 +215,7 @@ def scan_roms(rom_root, metadata_db=None) -> list:
     if not rom_root.exists():
         return []
     covers = _scraped_covers(metadata_db)
+    orphans = _orphan_covers(covers)
     found = []
     for path in rom_root.rglob("*"):
         if not path.is_file() or path.name.startswith("."):
@@ -186,7 +227,8 @@ def scan_roms(rom_root, metadata_db=None) -> list:
             continue                                   # track file of a cue sheet
         found.append((sid, path))
     found.sort(key=lambda sp: (_SYSTEM_ORDER.index(sp[0]), clean_title(sp[1].name).lower()))
-    return [_item(f"rom:{p}", clean_title(p.name), SYSTEMS[s].name, ["richy-rom", str(p)], covers.get(str(p), ""))
+    return [_item(f"rom:{p}", clean_title(p.name), SYSTEMS[s].name, ["richy-rom", str(p)],
+                 covers.get(str(p)) or orphans.get(p.name, ""))
             for s, p in found]
 
 
@@ -287,6 +329,14 @@ def remember_launch(env: Paths, categories, argv) -> bool:
         return False
 
 
+def remember_launched(env: Paths, argv) -> bool:
+    """remember_launch for programs that start things without holding the menu (Search, the file manager)."""
+    try:
+        return remember_launch(env, _build_categories(env), argv)
+    except Exception:                                  # the history is a convenience; a launch must never fail because of it
+        return False
+
+
 def _recent_category(env: Paths, categories):
     if not env.recent_file:
         return None
@@ -305,7 +355,7 @@ def _build_categories(env: Paths) -> list:
     return [
         {"id": "games", "title": "Games", "icon": "games", "items": scan_steam(env.steam_roots)},
         {"id": "windows", "title": "Windows", "icon": "windows", "items": scan_windows(env.windows_registry)},
-        {"id": "retro", "title": "Retro", "icon": "retro", "items": scan_roms(env.rom_root, env.metadata_db) + scan_vita(env.vita_root)},
+        {"id": "retro", "title": "Retro", "icon": "retro", "items": scan_retro(env.rom_root, env.metadata_db, env.vita_root)},
         {"id": "apps", "title": "Apps", "icon": "apps", "items": scan_apps(env.app_dirs)},
         {"id": "settings", "title": "Settings", "icon": "settings", "items": _settings(env)},
         {"id": "power", "title": "Power", "icon": "power", "items": _power()},

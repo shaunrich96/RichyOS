@@ -210,3 +210,40 @@ def test_a_launched_game_is_listed_once_in_search_not_again_from_the_recent_row(
     idx = engine.build_index(env, file_roots=[], recents_path=tmp_path / "r.json")
     assert [r["title"] for r in idx.search("zelda") if r["kind"] == "game"] == ["Zelda Quest"]
     assert [r["title"] for r in idx.search("", limit=500)].count("Zelda Quest") == 1
+
+
+def _rom_env(tmp_path):
+    from richy import library
+    rom_root = tmp_path / "ROMs"
+    (rom_root / "snes").mkdir(parents=True)
+    (rom_root / "snes" / "Zelda Quest.sfc").write_bytes(b"x")
+    return library.Paths(home=tmp_path, steam_roots=[], rom_root=rom_root, windows_registry=tmp_path / "w.json",
+                         app_dirs=[], vita_root=None, recent_file=tmp_path / "state" / "recent.json")
+
+
+def test_a_game_started_from_search_shows_up_in_the_recent_row(tmp_path, monkeypatch):
+    from richy import library
+    from richy.search import app as search_app
+    env = _rom_env(tmp_path)
+    monkeypatch.setattr(library.Paths, "default", classmethod(lambda cls: env))
+    monkeypatch.setattr(search_app.subprocess, "Popen", lambda argv, **kw: None)
+    host = search_app.Host(index=engine.build_index(env, file_roots=[], recents_path=tmp_path / "r.json"))
+    host.query("zelda")
+    host.activate(0)
+    assert library.build_categories(env)[0]["id"] == "recent"
+    assert [i["title"] for i in library.build_categories(env)[0]["items"]] == ["Zelda Quest"]
+
+
+def test_a_program_that_fails_to_start_from_search_is_not_remembered(tmp_path, monkeypatch):
+    from richy import library
+    from richy.search import app as search_app
+    env = _rom_env(tmp_path)
+    monkeypatch.setattr(library.Paths, "default", classmethod(lambda cls: env))
+
+    def fail(argv, **kw):
+        raise OSError("no such program")
+    monkeypatch.setattr(search_app.subprocess, "Popen", fail)
+    host = search_app.Host(index=engine.build_index(env, file_roots=[], recents_path=tmp_path / "r.json"))
+    host.query("zelda")
+    host.activate(0)
+    assert library.build_categories(env)[0]["id"] != "recent"

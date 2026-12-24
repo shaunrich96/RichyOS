@@ -17,6 +17,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 from .. import library
 from ..fmt import fmt_bytes
+from ..systems import detect_system
 from ..xmb.app import ThemeIcons, _settle
 from . import model
 from .model import FilesError
@@ -226,6 +227,9 @@ class Host(QObject):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as err:
             self.say(f"Cannot open it: {err.strerror or err}")
+            return
+        if detect_system(Path(e["path"])):               # a game opened from here counts for the Recent row
+            library.remember_launched(library.Paths.default(), ["richy-rom", e["path"]])
 
     # -- view options
     @Slot()

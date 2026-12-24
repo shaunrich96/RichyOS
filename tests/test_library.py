@@ -362,3 +362,56 @@ def test_remembering_leaves_no_temp_files_behind(tmp_path):
     env = recent_env(tmp_path)
     library.remember_launch(env, build_categories(env), rom_argv(env, "Alpha"))
     assert [p.name for p in env.recent_file.parent.iterdir()] == ["recent.json"]
+
+
+def test_a_vita_game_is_listed_once_when_it_is_both_installed_and_has_a_launcher_file(tmp_path):
+    env = recent_env(tmp_path)
+    (env.rom_root / "vita").mkdir()
+    (env.rom_root / "vita" / "Game.psvita").write_text("PCSE00005\n")
+    (env.rom_root / "vita" / "Other.psvita").write_text("PCSE00099\n")
+    (env.vita_root / "ux0/app/PCSE00005").mkdir(parents=True)
+    (env.vita_root / "ux0/app/PCSG00001").mkdir(parents=True)
+    retro = next(c for c in build_categories(env) if c["id"] == "retro")["items"]
+    vita = [i for i in retro if i["subtitle"] == "PlayStation Vita"]
+    ids = sorted(i["id"] for i in vita)
+    assert ids == sorted([f"rom:{env.rom_root}/vita/Other.psvita", "vita:PCSE00005", "vita:PCSG00001"]), ids
+
+
+def test_a_moved_rom_keeps_its_cover_when_the_old_path_is_gone_and_the_name_is_unambiguous(tmp_path):
+    (tmp_path / "snes/RPGs").mkdir(parents=True)
+    moved = tmp_path / "snes/RPGs/Zelda.sfc"
+    moved.write_bytes(b"x")
+    other = tmp_path / "snes/Mario.sfc"
+    other.write_bytes(b"x")
+    cover = tmp_path / "zelda.png"
+    cover.write_bytes(b"png")
+    old = tmp_path / "snes/Zelda.sfc"                      # where the scraper found it; it no longer exists there
+    db = tmp_path / "metadata.db"
+    scraper_db(db, [(old, json.dumps({"local_cover": str(cover)}))])
+    assert {i["title"]: i["icon"] for i in scan_roms(tmp_path, db)} == {"Zelda": str(cover), "Mario": ""}
+
+
+def test_two_dead_rows_with_one_name_and_different_covers_are_not_guessed_between(tmp_path):
+    (tmp_path / "snes/new").mkdir(parents=True)
+    (tmp_path / "snes/new/Zelda.sfc").write_bytes(b"x")
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    a.write_bytes(b"1")
+    b.write_bytes(b"2")
+    db = tmp_path / "metadata.db"
+    scraper_db(db, [(tmp_path / "snes/x/Zelda.sfc", json.dumps({"local_cover": str(a)})),
+                    (tmp_path / "snes/y/Zelda.sfc", json.dumps({"local_cover": str(b)}))])
+    assert [i["icon"] for i in scan_roms(tmp_path, db)] == [""]
+
+
+def test_a_cover_row_for_a_rom_that_still_exists_is_never_lent_to_another_folder(tmp_path):
+    (tmp_path / "snes/a").mkdir(parents=True)
+    (tmp_path / "snes/b").mkdir(parents=True)
+    first, second = tmp_path / "snes/a/Zelda.sfc", tmp_path / "snes/b/Zelda.sfc"
+    first.write_bytes(b"x")
+    second.write_bytes(b"y")
+    cover = tmp_path / "z.png"
+    cover.write_bytes(b"png")
+    db = tmp_path / "metadata.db"
+    scraper_db(db, [(first, json.dumps({"local_cover": str(cover)}))])
+    icons = {str(i["argv"][1]): i["icon"] for i in scan_roms(tmp_path, db)}
+    assert icons == {str(first): str(cover), str(second): ""}
