@@ -13,7 +13,7 @@ from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 
-from .. import library
+from .. import library, sounds
 from ..xmb.app import ThemeIcons
 from .engine import Index, build_index
 
@@ -48,6 +48,7 @@ class Host(QObject):
     def __init__(self, demo=False, index=None):
         super().__init__()
         self.demo, self.launched, self.window = demo, [], None
+        self.sounds = None if demo else sounds.Player()
         self._built = time.monotonic()
         self.index = index or (demo_index() if demo else build_index(library.Paths.default()))
         self._results = self.index.search("", VISIBLE_ROWS)
@@ -67,6 +68,11 @@ class Host(QObject):
             self.index = build_index(library.Paths.default())
             self._built = time.monotonic()
 
+    @Slot(str)
+    def sound(self, name):
+        if self.sounds:
+            self.sounds.play(name)
+
     @Slot(int)
     def activate(self, i):
         if not 0 <= i < len(self._results):
@@ -81,7 +87,9 @@ class Host(QObject):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
             print(f"richy-search: cannot start {r['argv'][0]}: {e}", file=sys.stderr)
+            self.sound("error")
             return
+        self.sound("select")
         library.remember_launched(library.Paths.default(), r["argv"])      # games started here count for the Recent row
 
 

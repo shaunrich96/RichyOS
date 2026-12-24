@@ -16,6 +16,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import sounds
 from .systems import SYSTEMS, clean_title, detect_system, vita3k_bin
 
 _SYSTEM_ORDER = list(SYSTEMS)
@@ -136,7 +137,8 @@ def scan_vita(vita_root) -> list:
         if d.is_dir():
             title = _sfo_title(d / "sce_sys/param.sfo") or d.name
             items.append(_item(f"vita:{d.name}", title, SYSTEMS["vita"].name,
-                               [vita3k_bin(), "--fullscreen", "-r", d.name]))
+                               [vita3k_bin(), "--fullscreen", "-r", d.name],
+                               str(d / "sce_sys/icon0.png") if (d / "sce_sys/icon0.png").is_file() else ""))
     return sorted(items, key=lambda i: i["title"].lower())
 
 
@@ -163,7 +165,7 @@ def scan_retro(rom_root, metadata_db, vita_root) -> list:
         if len(argv) == 2 and argv[1].lower().endswith(".psvita"):
             twin = installed.get(_vita_launcher_id(Path(argv[1])))
             if twin is not None:
-                if it["icon"] and not twin["icon"]:
+                if it["icon"]:
                     twin["icon"] = it["icon"]               # keep a cover that was fetched for the launcher file
                 continue
         kept.append(it)
@@ -273,6 +275,8 @@ def _settings(env: Paths):
         _item("set:run-windows", "Run Windows Program…", "Install or open a .exe / .msi", ["richy-run", "--pick"], "richy-windows"),
         _item("set:fullscreen", "Full-screen XMB", "Toggle the full menu", ["richy-xmb", "--toggle"], "richy-xmb"),
         _item("set:roms", "Open ROM Folder", str(env.rom_root), ["xdg-open", str(env.rom_root)], "richy-place-games"),
+        _item("set:sounds", "System Sounds", "On" if sounds.enabled() else "Off", ["richy-sounds", "toggle"], "richy-kind-audio"),
+        _item("set:sound-folder", "Open Sounds Folder", "Use your own sounds", ["richy-sounds", "folder"], "richy-place-music"),
         _item("set:system", "System Settings", "", ["systemsettings"], "richy-settings"),
     ]
 

@@ -84,17 +84,18 @@ def test_documented_config_reaches_the_providers_and_each_is_used_once(scraper):
     }}
     providers = scraper.MetadataManager(cfg).providers
     by_type = {type(p).__name__: p for p in providers}
+    assert providers[-1] is by_type.pop("LibretroProvider")             # needs no key: always there, and asked last
     assert sorted(by_type) == ["IGDBProvider", "MobyGamesProvider", "ScreenScraperProvider", "SteamGridDBProvider",
                                "TheGamesDBProvider"]
-    assert len(providers) == 5
+    assert len(providers) == 6
     assert (by_type["IGDBProvider"].client_id, by_type["IGDBProvider"].client_secret) == ("cid", "sec")
     assert by_type["TheGamesDBProvider"].api_key == "tgdb"
     assert by_type["SteamGridDBProvider"].api_key == "sgdb"
     assert by_type["MobyGamesProvider"].api_key == "moby"
     ss = by_type["ScreenScraperProvider"]
     assert (ss.dev_id, ss.dev_password, ss.user_id, ss.user_password) == ("d", "dp", "u", "up")
-    assert scraper.MetadataManager({"providers": {"igdb": {"enabled": False}}}).providers == []
-    assert scraper.MetadataManager({}).providers == []
+    assert scraper.MetadataManager({"providers": {"igdb": {"enabled": False}, "libretro": {"enabled": False}}}).providers == []
+    assert [p.get_name() for p in scraper.MetadataManager({}).providers] == ["libretro"]
 
 
 def test_scanner_looks_in_the_roms_folder_the_dock_uses(scraper, tmp_path, capsys, monkeypatch):

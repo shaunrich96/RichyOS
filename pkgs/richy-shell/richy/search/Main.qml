@@ -29,7 +29,9 @@ Window {
     readonly property var chips: ({ game: "GAME", app: "APP", windows: "WINDOWS", setting: "SETTING",
                                     power: "POWER", file: "FILE", calc: "CALC", web: "WEB", item: "" })
 
+    function moveTo(i) { if (i !== sel) { sel = i; host.sound("move") } }
     function oskMove(dr, dc) {
+        host.sound("move")
         if (dr !== 0) {
             oskRow = Math.max(0, Math.min(oskRows.length - 1, oskRow + dr))
             oskCol = Math.min(oskCol, oskRows[oskRow].length - 1)
@@ -47,6 +49,7 @@ Window {
         field.cursorPosition = field.text.length
     }
     function openSearch() {
+        host.sound("open")
         host.reindex()
         field.text = ""
         osk = false; oskRow = 0; oskCol = 0
@@ -57,7 +60,8 @@ Window {
         field.forceActiveFocus()
     }
     function closeSearch() { visible = false }
-    function toggle() { if (visible) closeSearch(); else openSearch() }
+    function cancel() { host.sound("back"); closeSearch() }
+    function toggle() { if (visible) cancel(); else openSearch() }
     function activateCurrent() {
         if (results.length === 0) return
         host.activate(Math.min(sel, results.length - 1))
@@ -70,7 +74,7 @@ Window {
         anchors.fill: parent
         color: "#000000"
         opacity: 0.5
-        MouseArea { anchors.fill: parent; onClicked: win.closeSearch() }
+        MouseArea { anchors.fill: parent; onClicked: win.cancel() }
     }
 
     Rectangle {
@@ -132,10 +136,10 @@ Window {
                     else if (win.osk && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) win.oskPress()
                     else if (win.osk && e.key === Qt.Key_Escape) win.osk = false
                     else if (win.osk && e.text.length > 0 && e.text >= " ") { win.osk = false; return }   // a real keyboard took over
-                    else if (e.key === Qt.Key_Down) win.sel = Math.min(win.sel + 1, Math.max(win.results.length - 1, 0))
-                    else if (e.key === Qt.Key_Up) win.sel = Math.max(win.sel - 1, 0)
+                    else if (e.key === Qt.Key_Down) win.moveTo(Math.min(win.sel + 1, Math.max(win.results.length - 1, 0)))
+                    else if (e.key === Qt.Key_Up) win.moveTo(Math.max(win.sel - 1, 0))
                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) win.activateCurrent()
-                    else if (e.key === Qt.Key_Escape) win.closeSearch()
+                    else if (e.key === Qt.Key_Escape) win.cancel()
                     else return
                     e.accepted = true
                 }

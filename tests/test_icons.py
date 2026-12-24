@@ -108,7 +108,7 @@ def run_first_login(tmp_path, before, first=False):
     bin_, store = tmp_path / "bin", tmp_path / "store"
     bin_.mkdir(), store.mkdir()
     fake = {"kreadconfig6": 'cat "$STORE/$4@$6" 2>/dev/null || true', "kwriteconfig6": 'printf %s "$7" > "$STORE/$4@$6"',
-            "qdbus6": "exit 0", "dbus-send": "exit 0", "plasma-apply-lookandfeel": "exit 0", "plasma-apply-colorscheme": "exit 0",
+            "qdbus6": "exit 0", "dbus-send": 'echo "$3 $4" >> "$STORE.signals"', "plasma-apply-lookandfeel": "exit 0", "plasma-apply-colorscheme": "exit 0",
             "plasma-apply-cursortheme": "exit 0", "plasma-apply-wallpaperimage": "exit 0"}
     for name, body in fake.items():
         (bin_ / name).write_text(f"#!/bin/bash\n{body}\n")
@@ -131,9 +131,15 @@ def test_someone_already_set_up_gets_the_new_icons_and_font_once(tmp_path):
     after = run()
     assert after["Icons", "Theme"] == "Richy" and after["General", "font"].startswith("Inter,10")
     assert after["WM", "activeFont"].startswith("Inter,")
+    assert after["Sounds", "Theme"] == "Richy"
+    told = (tmp_path / "store.signals").read_text()                          # open programs hear about it
+    assert "/KDEPlatformTheme org.kde.KDEPlatformTheme.refreshFonts" in told and "/KIconLoader org.kde.KIconLoader.iconChanged" in told
     assert ("org.kde.kdecoration2", "ButtonsOnLeft") not in after           # nothing else is set up a second time
     (tmp_path / "store/Icons@Theme").write_text("breeze")
-    assert run()["Icons", "Theme"] == "breeze"                              # a later choice stays
+    (tmp_path / "store/Sounds@Theme").write_text("ocean")
+    again = run()
+    assert again["Sounds", "Theme"] == "ocean"
+    assert again["Icons", "Theme"] == "breeze"                              # a later choice stays
 
 
 def test_icons_and_fonts_someone_picked_themselves_are_left_alone(tmp_path):
@@ -141,7 +147,29 @@ def test_icons_and_fonts_someone_picked_themselves_are_left_alone(tmp_path):
     assert after["Icons", "Theme"] == "Papirus" and after["General", "font"] == "Comic Neue,11"
 
 
+def test_someone_who_already_has_the_icons_gets_only_the_sounds(tmp_path):
+    run = run_first_login(tmp_path, {("Icons", "Theme"): "WhiteSur-dark", ("Sounds", "Theme"): "ocean"})
+    (tmp_path / "state/richy/look-2").touch()
+    after = run()
+    assert after["Sounds", "Theme"] == "Richy" and after["Icons", "Theme"] == "WhiteSur-dark"
+
+
+def test_a_sound_theme_someone_picked_is_left_alone(tmp_path):
+    assert run_first_login(tmp_path, {("Sounds", "Theme"): "Oxygen"})()["Sounds", "Theme"] == "Oxygen"
+
+
 def test_a_first_login_sets_everything_whatever_the_theme_brought(tmp_path):
     after = run_first_login(tmp_path, {("Icons", "Theme"): "breeze-dark", ("General", "font"): "Noto Sans,10"}, first=True)()
     assert after["Icons", "Theme"] == "Richy" and after["General", "font"].startswith("Inter,")
     assert after["org.kde.kdecoration2", "ButtonsOnLeft"] == "XIA"
+
+
+def test_a_new_users_first_session_already_starts_with_our_icons_and_font():
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    cp.read(ROOT / "pkgs/richy-desktop/data/kdeglobals")
+    assert cp["Icons"]["Theme"] == "Richy"
+    script = (ROOT / "pkgs/richy-desktop/bin/richy-first-login").read_text()
+    for group, key in [("General", k) for k in cp["General"]] + [("WM", "activeFont")]:
+        assert f'set_font {group} {key} "{cp[group][key]}"' in script          # the two places agree
+    assert ".config/kdeglobals" in (ROOT / "iso/airootfs/usr/local/bin/richy-finish-install").read_text()

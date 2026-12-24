@@ -2,7 +2,7 @@
 """
 richy-metadata — Game metadata scraper for RichyOS.
 Fetches artwork, descriptions, ratings from multiple sources.
-Supports IGDB, TheGamesDB, ScreenScraper, SteamGridDB, MobyGames.
+Supports the libretro box art collection (no key needed), IGDB, TheGamesDB, ScreenScraper, SteamGridDB, MobyGames.
 """
 import os
 import sys
@@ -156,6 +156,10 @@ class MetadataProvider(ABC):
     async def search(self, query: str, system: str = "") -> List[GameMetadata]:
         """Search for games matching query."""
         pass
+    
+    async def search_rom(self, rom: "ROMInfo") -> List[GameMetadata]:
+        """Search for one ROM.  A provider that can use more than the cleaned title overrides this."""
+        return await self.search(rom.name, rom.system)
     
     @abstractmethod
     def get_name(self) -> str:
@@ -629,6 +633,96 @@ class MobyGamesProvider(MetadataProvider):
 
 
 # ============================================================
+# libretro box art (no account or key)
+# ============================================================
+
+class LibretroProvider(MetadataProvider):
+    """The public box art collection of the libretro project: covers only, found by the ROM's file name.
+
+    The pictures are named after the No-Intro and Redump lists ("Tetris (World) (Rev 1).png"), which most ROMs are too.  For
+    others the plain title is tried with the usual region tags.  Only the file name is ever sent.
+    Asked at the project's GitHub repositories, one per system: its own server, thumbnails.libretro.com, was empty in December 2026."""
+
+    BASE_URL = "https://raw.githubusercontent.com/libretro-thumbnails"
+    FOLDERS = {
+        "nes": "Nintendo - Nintendo Entertainment System", "snes": "Nintendo - Super Nintendo Entertainment System",
+        "gb": "Nintendo - Game Boy", "gbc": "Nintendo - Game Boy Color", "gba": "Nintendo - Game Boy Advance",
+        "nds": "Nintendo - Nintendo DS", "n64": "Nintendo - Nintendo 64", "gamecube": "Nintendo - GameCube",
+        "wii": "Nintendo - Wii", "genesis": "Sega - Mega Drive - Genesis", "ps1": "Sony - PlayStation",
+        "ps2": "Sony - PlayStation 2", "psp": "Sony - PlayStation Portable", "vita": "Sony - PlayStation Vita",
+        "xbox": "Microsoft - Xbox",
+    }
+    REGIONS = ("(USA)", "(World)", "(USA, Europe)", "(Europe)", "(Japan)", "(Japan, USA)", "(Japan, USA) (En)", "(USA, Australia)")
+
+    def __init__(self, config: Dict = None):
+        super().__init__(config)
+        self.offline = False         # the last lookup got no answer at all, which says nothing about the game
+
+    def get_name(self) -> str:
+        return "libretro"
+
+    @classmethod
+    def candidates(cls, stem: str) -> List[str]:
+        """The picture names to try for a ROM's file name (without its extension), best first."""
+        import re
+        if " " not in stem:
+            stem = stem.replace("_", " ")
+        title = re.split(r"\s*[(\[]", stem, maxsplit=1)[0].strip()
+        titles = [title]
+        if title and title == title.lower():
+            small = {"a", "an", "and", "at", "for", "in", "no", "of", "on", "or", "the", "to", "vs"}
+            words = title.split()
+            titles = [" ".join(w if i and w in small else w[:1].upper() + w[1:] for i, w in enumerate(words))]
+        m = re.match(r"(The|A|An) (.+?)( - .+)?$", titles[0])
+        if m:                                        # the lists sort by the first real word: "Legend of Zelda, The - ..."
+            titles.insert(0, f"{m[2]}, {m[1]}{m[3] or ''}")
+        names = [stem.strip()] + [f"{t} {r}" for t in titles if t for r in cls.REGIONS] + titles
+        names = [re.sub(r'[&*/:`<>?\\|"]', "_", name) for name in names if name]
+        return list(dict.fromkeys(names))
+
+    async def search(self, query: str, system: str = "") -> List[GameMetadata]:
+        from urllib.parse import quote
+        folder = self.FOLDERS.get(system.lower(), "").replace(" ", "_")
+        if not folder:
+            return []
+        self.offline = False
+        base = f"{self.BASE_URL}/{quote(folder)}/HEAD/Named_Boxarts/"
+
+        async def picture_at(url, method="HEAD"):
+            """The address of the picture itself, or "" when there is none."""
+            async with self.session.request(method, url) as resp:
+                if resp.status not in (200, 404):        # refused or broken: that says nothing about the game
+                    raise aiohttp.ClientError(f"the server answered {resp.status}")
+                if resp.status == 404:
+                    return ""
+                if resp.headers.get("Content-Type", "").startswith("image/"):
+                    return url
+                if method == "HEAD":
+                    return await picture_at(url, "GET")
+                # One picture for several releases: the others are links, which arrive as text naming the real file.
+                target = (await resp.content.read(1000)).decode("utf-8", "replace").strip().rsplit("/", 1)[-1]
+                return base + quote(target) if target.endswith(".png") else ""
+
+        for name in self.candidates(query):
+            await self._rate_limit()
+            try:
+                url = await self._request_with_retry(picture_at, f"{base}{quote(name)}.png")
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                self.offline = True
+                return []
+            if url:
+                return [GameMetadata(source="libretro", source_id=f"{system}-{name}", name=name.split(" (")[0], cover_url=url,
+                                     alternative_covers=[{"url": url, "source": "libretro"}])]
+        return []
+
+    async def search_rom(self, rom: ROMInfo) -> List[GameMetadata]:
+        results = await self.search(Path(rom.filename).stem, rom.system)
+        for r in results:
+            r.alternative_names.append(rom.name)     # found by its file name, so it is this game however the title is written
+        return results
+
+
+# ============================================================
 # Local Cache Database
 # ============================================================
 
@@ -759,6 +853,9 @@ class MetadataManager:
             cfg = provider_configs.get(name, {})
             if cfg.get("enabled", False):
                 self.providers.append(cls({**cfg, **{f"{name}_{k}": v for k, v in cfg.items()}}))
+        # Needs no key, so it is on unless it is switched off; last, because the others know more than the cover
+        if provider_configs.get("libretro", {}).get("enabled", True):
+            self.providers.append(LibretroProvider())
 
     def has_provider(self, name: str) -> bool:
         return any(p.get_name() == name.lower() for p in self.providers)
@@ -780,7 +877,7 @@ class MetadataManager:
             
             try:
                 async with provider:
-                    results = await provider.search(rom.name, rom.system)
+                    results = await provider.search_rom(rom)
                     if results:
                         matches = provider._match_rom_to_results(rom, results)
                         if matches:
@@ -866,8 +963,8 @@ class ROMScanner:
     def __init__(self, roms_dir: str = "~/Games/ROMs"):
         self.roms_dir = Path(roms_dir).expanduser()
     
-    def scan(self) -> List[ROMInfo]:
-        """Scan all ROM directories."""
+    def scan(self, skip=()) -> List[ROMInfo]:
+        """Scan all ROM directories, leaving out the paths in skip (which are then not read to fingerprint them either)."""
         roms = []
         
         if not self.roms_dir.exists():
@@ -883,7 +980,7 @@ class ROMScanner:
             wanted = {e.lower() for e in exts}
             for rom_path in sorted(sys_dir.rglob("*")):
                 ext = rom_path.suffix.lower()
-                if ext not in wanted or not rom_path.is_file():
+                if ext not in wanted or str(rom_path) in skip or not rom_path.is_file():
                     continue
                 if ext == ".bin" and system in ("ps1", "ps2") and rom_path.with_suffix(".cue").exists():
                     continue                                       # the .cue sheet stands for the disc and its .bin tracks
@@ -1087,6 +1184,70 @@ class ArtworkDownloader:
 
 
 # ============================================================
+# Covers without being asked (what the dock runs)
+# ============================================================
+
+RETRY_MISSING_AFTER = 7 * 24 * 3600         # seconds before a game no service knew is looked up again
+
+
+async def fetch_missing_covers(config: Dict, roms_dir: str = "~/Games/ROMs") -> int:
+    """Find and save a cover for every ROM that has none.  Each one is stored as soon as it is there, so the dock fills up
+    along the way.  Returns how many were saved.  Without a connection it stops early and remembers nothing."""
+    import fcntl
+    import time
+    manager = MetadataManager(config)
+    data_dir = manager.cache.db_path.parent
+    with open(data_dir / "covers.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0                                                 # another run is at it
+        missing_file = data_dir / "covers-missing.json"
+        now = time.time()
+        try:
+            missing = {p: t for p, t in json.loads(missing_file.read_text()).items() if 0 <= now - t < RETRY_MISSING_AFTER}
+        except (OSError, ValueError, AttributeError, TypeError):
+            missing = {}
+        have = {p for p, m in manager.get_all_cached() if m.local_cover and Path(m.local_cover).is_file()}
+        roms = await asyncio.to_thread(ROMScanner(roms_dir).scan, have | set(missing))
+        libretro = next((p for p in manager.providers if isinstance(p, LibretroProvider)), None)
+        downloader, one_at_a_time = ArtworkDownloader(), asyncio.Semaphore(3)
+        offline, saved = False, 0
+
+        async def cover(rom):
+            nonlocal offline, saved
+            async with one_at_a_time:
+                if offline:
+                    return
+                meta = await manager.fetch_metadata(rom)
+                if meta and meta.local_cover and Path(meta.local_cover).is_file():
+                    return                                           # a moved or copied game: its cover came along
+                if meta and not meta.cover_url and libretro:         # details but no picture
+                    async with libretro:
+                        found = await libretro.search_rom(rom)
+                    meta.cover_url = found[0].cover_url if found else ""
+                if libretro and libretro.offline:
+                    offline = True
+                    return
+                local = None
+                if meta and meta.cover_url:
+                    local = await downloader._download(meta.cover_url, "covers", f"{meta.source}-{meta.source_id}", "cover")
+                    if not local:
+                        return                                       # it exists but did not arrive: try again next time
+                if local:
+                    meta.local_cover = local
+                    manager.cache.update(rom.path, meta)
+                    saved += 1
+                else:
+                    missing[rom.path] = now
+        await asyncio.gather(*(cover(r) for r in roms))
+        tmp = missing_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(missing))
+        os.replace(tmp, missing_file)
+        return saved
+
+
+# ============================================================
 # CLI Entry Point
 # ============================================================
 
@@ -1094,10 +1255,11 @@ async def main():
     import argparse
     
     parser = argparse.ArgumentParser(description="RichyOS Metadata Tool")
-    parser.add_argument("command", choices=["scan", "fetch", "download"])
+    parser.add_argument("command", choices=["scan", "fetch", "download", "auto"],
+                        help="auto: find and save the covers that are still missing (the dock runs this by itself)")
     parser.add_argument("--roms-dir", default="~/Games/ROMs", help="ROMs directory")
     parser.add_argument("--system", help="Filter by system")
-    parser.add_argument("--provider", help="Only use this provider (igdb, thegamesdb, steamgriddb, mobygames); for fetch")
+    parser.add_argument("--provider", help="Only use this provider (libretro, igdb, thegamesdb, steamgriddb, mobygames); for fetch")
     parser.add_argument("--rom", help="Only this ROM file; for fetch and download")
     parser.add_argument("--config", default="~/.config/richy-metadata.json", help="Config file")
     args = parser.parse_args()
@@ -1138,6 +1300,9 @@ async def main():
         print(f"Fetched metadata for {len(results)} games")
         for path, meta in list(results.items())[:10]:
             print(f"  {meta.name} [{meta.source}] - {meta.rating}/100")
+    
+    elif args.command == "auto":
+        print(f"Saved {await fetch_missing_covers(config, args.roms_dir)} new covers")
     
     elif args.command == "download":
         manager = MetadataManager(config)

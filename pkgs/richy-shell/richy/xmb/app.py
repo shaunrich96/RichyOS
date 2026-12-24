@@ -13,7 +13,8 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
-from .. import library, windows
+from .. import library, sounds, windows
+from .covers import CoverFinder
 
 HERE = Path(__file__).parent
 SERVER_NAME = "richy-xmb"
@@ -79,6 +80,7 @@ class Host(QObject):
         super().__init__()
         self.demo = demo
         self.launched = []
+        self.sounds = None if demo else sounds.Player()
         self.window = None
         self._cats = []
         self._env = None
@@ -103,6 +105,11 @@ class Host(QObject):
             self._cats = cats
             self.categoriesChanged.emit()
 
+    @Slot(str)
+    def sound(self, name):
+        if self.sounds:
+            self.sounds.play(name)
+
     @Slot("QVariantList")
     def launch(self, argv):
         argv = [str(a) for a in argv]
@@ -114,7 +121,9 @@ class Host(QObject):
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
             print(f"richy-xmb: cannot start {argv[0]}: {e}", file=sys.stderr)
+            self.sound("error")
             return
+        self.sound("select")
         library.remember_launch(self._env, self._cats, argv)      # shows up in the Recent row next time the menu opens
 
     @Slot("QVariantList")
@@ -207,6 +216,11 @@ def main(argv=None) -> int:
     server.listen(SERVER_NAME)
     server.newConnection.connect(lambda: (server.nextPendingConnection(), ctx.host.toggleRequested.emit()))
     QTimer(ctx.app, interval=60_000, timeout=ctx.host.reload).start()
+    if not args.demo:
+        finder = CoverFinder()
+        QTimer(ctx.app, interval=20_000, timeout=lambda: finder.check(ctx.host.categories)).start()
+    if not args.demo:
+        sounds.at_login()
     return ctx.app.exec()
 
 

@@ -14,7 +14,8 @@ Item {
         anchors.fill: parent
         source: t.icon === "" ? "" : (t.cover ? "file://" + t.icon : "image://theme/" + t.icon)
         visible: t.hasArt
-        fillMode: t.cover ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+        fillMode: Image.PreserveAspectFit        // a cover is shown whole: boxes come in every shape
+        mipmap: true
         sourceSize: Qt.size(256, 256)
         asynchronous: true
     }
