@@ -136,7 +136,9 @@ cmd_profile() {
     -e 's/^iso_publisher=.*/iso_publisher="RichyOS"/' \
     -e 's/^iso_application=.*/iso_application="RichyOS Live\/Install"/' \
     "$profile/profiledef.sh"
+  # zstd instead of xz: packs in a fraction of the time and reads much faster from a USB stick, for a slightly bigger image
   cat >> "$profile/profiledef.sh" <<'PERMS'
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')
 file_permissions+=(
   ["/usr/local/bin/richy-finish-install"]="0:0:755"
   ["/etc/sudoers.d"]="0:0:750"
