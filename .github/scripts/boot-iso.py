@@ -128,7 +128,9 @@ def console():
         vm.picture("1-desktop")
         vm.serial.sendall(b"richy\n")
         vm.wait_for(rb"[$#] ", 20)
-        code, _ = vm.ask("stty -echo cols 200; bind 'set enable-bracketed-paste off'; export PAGER=cat SYSTEMD_COLORS=0 TERM=dumb")
+        vm.serial.sendall(b"exec env TERM=dumb bash --norc --noprofile\n")      # no colours, no terminal escape codes
+        time.sleep(2)
+        code, _ = vm.ask("stty -echo cols 200; bind 'set enable-bracketed-paste off'; export PS1= PS2= PAGER=cat SYSTEMD_COLORS=0 TERM=dumb")
         if code != 0:
             print(vm.log.decode(errors="replace")[-4000:])
             sys.exit("could not log in on the serial console; the end of its log is above")

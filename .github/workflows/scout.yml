@@ -1,0 +1,16 @@
+name: Scout
+on:
+  pull_request:
+    paths: [.github/workflows/scout.yml]
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    env: {GH_TOKEN: "${{ github.token }}"}
+    steps:
+      - run: |
+          for r in ArtemioUrbina/240pTestSuite pinobatch/240p-test-mini pinobatch/little-things-gb pinobatch/little-things-nes DragonMinded/libdragon \
+                   filipalac/240pSuite-WiiGC grumpycoders/pcsx-redux hrydgard/ppsspp mgba-emu/suite melonDS-emu/melonDS; do
+            echo "== $r"; gh api "repos/$r/releases?per_page=4" --jq '.[]|.tag_name as $t|.assets[]|"\($t) \(.name) \(.size)"' 2>&1 | head -30; done
+          for q in 'topic:psp-homebrew' 'topic:n64-homebrew' 'topic:gamecube-homebrew' 'topic:wii-homebrew' 'topic:ps1-homebrew' 'topic:snes-homebrew'; do
+            echo "== $q"; for r in $(gh api -X GET search/repositories -f q="$q" -f sort=stars -f per_page=12 --jq '.items[]|.full_name'); do
+              gh api "repos/$r/releases/latest" --jq '.tag_name as $t|.assets[]|"'"$r"' \($t) \(.name) \(.size)"' 2>/dev/null | grep -iE '\.(z64|n64|pbp|iso|gcm|dol|wad|wbfs|cue|bin|sfc|smc|zip|7z) ' | head -4; sleep 0.3; done; done

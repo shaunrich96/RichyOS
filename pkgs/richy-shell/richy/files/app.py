@@ -36,7 +36,7 @@ def start_location(argv, base) -> Path:
 
 
 def _when(ts: int) -> str:
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+    return time.strftime("%d/%m/%Y %I:%M %p", time.localtime(ts))
 
 
 class Host(QObject):

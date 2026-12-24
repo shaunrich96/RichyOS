@@ -8,7 +8,8 @@ arch=(any)
 url='https://example.invalid/richy-os'
 license=('GPL-3.0-or-later')
 depends=(richy-shell plasma-desktop plasma-workspace kwin sddm gamescope steam qt6-tools
-         pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager plasma-nm bluez
+         pipewire pipewire-pulse pipewire-alsa wireplumber rtkit networkmanager plasma-nm bluez
+         plasma-pa bluedevil powerdevil kscreen
          whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor ttf-orbitron ttf-exo-2
          xdg-desktop-portal-kde noto-fonts
          konsole dolphin kate spectacle firefox kdotool
