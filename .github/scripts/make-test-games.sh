@@ -25,7 +25,9 @@ cp "$(find "$work/gc" -iname '*.dol' | head -n1)" "$work/disc/homebrew.dol"     
 # Mega Drive: our own few instructions, a screen that keeps changing colour
 cat > "$work/md.s" <<'ASM'
     .long 0x00FFFE00, start
-    .fill 62, 4, start
+    .rept 62
+    .long start
+    .endr
     .ascii "SEGA MEGA DRIVE (C)RICHY 2026.DEC"
     .org 0x200
 start:
