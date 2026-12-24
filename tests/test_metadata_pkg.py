@@ -18,6 +18,11 @@ SCRAPER, WINDOW = PKG / "scraper/metadata.py", PKG / "ui/__init__.py"
 
 class FakeResponse:
     status = 200
+    content_length = None
+
+    @property
+    def content(self):
+        return _Stream(b"image bytes")
 
     async def read(self):
         return b"image bytes"
@@ -218,6 +223,12 @@ class RoutedResponse:
 
     async def read(self):
         return self.payload if isinstance(self.payload, bytes) else b"image bytes"
+
+    content_length = None
+
+    @property
+    def content(self):
+        return _Stream(self.payload if isinstance(self.payload, bytes) else b"image bytes")
 
     async def __aenter__(self):
         return self
@@ -421,8 +432,15 @@ os.environ["HOME"] = home
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 
+class _S:
+    async def iter_chunked(self, n):
+        yield b"image bytes"
+
+
 class Resp:
     status = 200
+    content_length = None
+    content = _S()
     async def read(self): return b"image bytes"
     async def __aenter__(self): return self
     async def __aexit__(self, *e): return False
@@ -505,3 +523,114 @@ def test_the_metadata_window_actions_work(tmp_path):
     assert out["cover_saved"] is True and out["finished_after_download"] == 1
     assert out["finished_after_failure"] == 1
     assert out["edit"] == ["hash1", "Zelda II", True]
+
+
+# ---- review minors: logos, big disc images, runaway downloads -------------------------------------------------------
+
+class _Stream:
+    def __init__(self, data):
+        self.data = data
+
+    async def iter_chunked(self, n):
+        for i in range(0, len(self.data), n):
+            yield self.data[i:i + n]
+
+
+class _SizedResponse:
+    status = 200
+
+    def __init__(self, data, declared=None):
+        self.content, self.content_length = _Stream(data), declared
+
+    async def read(self):
+        return self.content.data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def _serve(scraper, monkeypatch, data, declared=None):
+    class Session:
+        def __init__(self, *a, **k):
+            pass
+
+        def get(self, url, **kw):
+            return _SizedResponse(data, declared)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *e):
+            return False
+
+    monkeypatch.setattr(scraper, "aiohttp", types.SimpleNamespace(
+        ClientSession=Session, ClientError=Exception, TCPConnector=lambda **kw: None, ClientTimeout=lambda **kw: None))
+
+
+def test_a_game_with_a_logo_downloads_without_crashing_and_keeps_the_logo(scraper, tmp_path, monkeypatch):
+    _serve(scraper, monkeypatch, b"PNGDATA")
+    dl = scraper.ArtworkDownloader(str(tmp_path / "art"))
+    meta = scraper.GameMetadata(source="igdb", source_id="9", name="g", alternative_logos=[{"url": "https://x.example/l.png"}])
+    done = asyncio.run(dl.download_artwork(meta, None))
+    assert Path(done.local_logo).read_bytes() == b"PNGDATA" and Path(done.local_logo).parent.name == "logos"
+    assert scraper.GameMetadata.from_dict(done.to_dict()).local_logo == done.local_logo
+    assert scraper.GameMetadata.from_dict({"source": "igdb", "source_id": "1", "name": "old row"}).local_logo == ""
+
+
+def test_a_picture_bigger_than_the_limit_is_refused_and_leaves_no_half_file(scraper, tmp_path, monkeypatch):
+    monkeypatch.setattr(scraper, "MAX_ARTWORK_BYTES", 1000)
+    dl = scraper.ArtworkDownloader(str(tmp_path / "art"))
+    meta = lambda: scraper.GameMetadata(source="igdb", source_id="5", name="g", cover_url="https://x.example/c.png")
+    _serve(scraper, monkeypatch, b"x" * 400)
+    assert Path(asyncio.run(dl.download_artwork(meta(), None)).local_cover).stat().st_size == 400      # under the limit: kept
+    for declared in (10 ** 9, None):                    # it says it is huge, or it just never stops
+        _serve(scraper, monkeypatch, b"y" * 5000, declared)
+        other = scraper.GameMetadata(source="igdb", source_id="6", name="g", cover_url=f"https://x.example/{declared}.png")
+        assert asyncio.run(dl.download_artwork(other, None)).local_cover == ""
+    assert sorted(p.name for p in (tmp_path / "art" / "covers").iterdir()) == [p.name for p in (tmp_path / "art" / "covers").glob("igdb-5_*")]
+
+
+def test_a_big_disc_image_is_fingerprinted_from_its_ends_instead_of_read_whole(scraper, tmp_path, monkeypatch):
+    import builtins
+    folder = tmp_path / "Games" / "ROMs" / "ps2"
+    folder.mkdir(parents=True)
+    big, other = folder / "Big.iso", folder / "Other.iso"
+    for p, tail in ((big, b"A"), (other, b"B")):
+        with open(p, "wb") as f:
+            f.truncate(300 * 1024 * 1024)               # a sparse 300 MiB disc image
+            f.seek(-1, 2)
+            f.write(tail)
+    read = {"bytes": 0}
+    real_open = builtins.open
+
+    class Counting:
+        def __init__(self, f):
+            self.f = f
+
+        def read(self, n=-1):
+            data = self.f.read(n)
+            read["bytes"] += len(data)
+            return data
+
+        def __getattr__(self, name):
+            return getattr(self.f, name)
+
+        def __enter__(self):
+            self.f.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self.f.__exit__(*exc)
+
+    def counting(path, mode="r", *a, **k):
+        f = real_open(path, mode, *a, **k)
+        return Counting(f) if str(path).endswith(".iso") and "b" in mode else f
+
+    monkeypatch.setattr(builtins, "open", counting)
+    roms = scraper.ROMScanner(str(tmp_path / "Games" / "ROMs")).scan()
+    assert len(roms) == 2 and read["bytes"] < 80 * 1024 * 1024, read           # not 2 x 2 x 300 MiB
+    by_name = {r.filename: r for r in roms}
+    assert by_name["Big.iso"].md5 and by_name["Big.iso"].md5 != by_name["Other.iso"].md5     # still tells the games apart

@@ -60,6 +60,7 @@ class GameMetadata:
     # Local paths (after download)
     local_cover: str = ""
     local_background: str = ""
+    local_logo: str = ""
     local_screenshots: List[str] = None
     
     # ROM matching
@@ -102,7 +103,8 @@ class GameMetadata:
     
     @classmethod
     def from_dict(cls, data: Dict) -> 'GameMetadata':
-        return cls(**data)
+        known = cls.__dataclass_fields__                       # a row saved by another version may carry extra keys
+        return cls(**{k: v for k, v in data.items() if k in known})
 
 @dataclass
 class ROMInfo:
@@ -883,19 +885,35 @@ class ROMScanner:
         
         return roms
     
+    # A disc image is gigabytes and the scan hashes every file twice, so past this size a file is fingerprinted from its
+    # size plus its first and last few MiB.  The value only has to tell games apart (it is the cache's key), and for
+    # anything smaller it is the real MD5 / CRC32.
+    FULL_HASH_LIMIT = 64 * 1024 * 1024
+    END_BYTES = 4 * 1024 * 1024
+
     def _hash_file(self, path: Path, algo: str) -> str:
-        """Compute file hash."""
+        """Compute file hash (a fingerprint from the ends for files over FULL_HASH_LIMIT)."""
+        import zlib
         if algo == "md5":
             h = hashlib.md5()
         elif algo == "crc32":
-            import zlib
-            h = zlib.crc32(b"")
+            h = 0
         else:
             h = hashlib.sha1()
-        
+
         try:
+            size = Path(path).stat().st_size
             with open(path, "rb") as f:
-                for chunk in iter(lambda: f.read(8192), b""):
+                if size <= self.FULL_HASH_LIMIT:
+                    chunks = iter(lambda: f.read(1 << 20), b"")
+                else:
+                    def ends():
+                        yield size.to_bytes(8, "little")
+                        yield f.read(self.END_BYTES)
+                        f.seek(size - self.END_BYTES)
+                        yield f.read(self.END_BYTES)
+                    chunks = ends()
+                for chunk in chunks:
                     if algo == "crc32":
                         h = zlib.crc32(chunk, h)
                     else:
@@ -905,7 +923,7 @@ class ROMScanner:
             return h.hexdigest()
         except Exception:
             return ""
-    
+
     def _clean_name(self, filename: str) -> str:
         """Clean ROM filename to game name."""
         import re
@@ -923,6 +941,7 @@ class ROMScanner:
 # ============================================================
 
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+MAX_ARTWORK_BYTES = 25 * 1024 * 1024        # no cover, logo or screenshot is bigger than this; a web service that says otherwise is refused
 
 
 def _safe_part(text, limit: int = 80) -> str:
@@ -1006,11 +1025,21 @@ class ArtworkDownloader:
                 
                 async with aiohttp.ClientSession() as session:
                     async with session.get(url) as resp:
-                        if resp.status == 200:
-                            data = await resp.read()
-                            path.write_bytes(data)
-                            return str(path)
-                return None
+                        if resp.status != 200:
+                            return None
+                        if (resp.content_length or 0) > MAX_ARTWORK_BYTES:
+                            logging.error(f"Download refused (too big): {url}")
+                            return None
+                        data = bytearray()
+                        async for chunk in resp.content.iter_chunked(1 << 16):
+                            data += chunk
+                            if len(data) > MAX_ARTWORK_BYTES:       # no length given, and it will not stop
+                                logging.error(f"Download refused (too big): {url}")
+                                return None
+                        tmp = path.with_name(path.name + ".part")
+                        tmp.write_bytes(bytes(data))
+                        os.replace(tmp, path)                       # a half-written file is never taken for the picture
+                        return str(path)
             except (aiohttp.ClientError, asyncio.TimeoutError) as e:
                 if attempt < 2:
                     await asyncio.sleep(1 * (2 ** attempt))
