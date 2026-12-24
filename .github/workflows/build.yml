@@ -148,9 +148,14 @@ jobs:
           retention-days: 14
 
   boot:
+    name: boot (${{ matrix.check }})
     needs: iso
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [disc, console, games]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -159,16 +164,19 @@ jobs:
           path: out
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils ovmf libarchive-tools imagemagick
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils ovmf libarchive-tools imagemagick \
+            genisoimage gcc-mingw-w64-x86-64 binutils-m68k-linux-gnu
           sudo chmod 666 /dev/kvm
+      - if: matrix.check == 'games'
+        run: .github/scripts/make-test-games.sh games.iso
       - name: Start the ISO in a virtual machine
-        run: python3 .github/scripts/boot-iso.py out/*.iso boot-test
+        run: python3 .github/scripts/boot-iso.py out/*.iso boot-test ${{ matrix.check }} games.iso
       - if: always()
         run: rm -rf boot-test/boot boot-test/*.qmp boot-test/*.serial
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: boot-test
+          name: boot-test-${{ matrix.check }}
           path: boot-test/
           retention-days: 14
 

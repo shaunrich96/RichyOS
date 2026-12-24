@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""boot-iso.py ISO OUTDIR: start the image in a virtual machine and check that it reaches the RichyOS desktop.
+"""boot-iso.py ISO OUTDIR disc|console|games [GAMES.iso]: start the image in a virtual machine and check it.
 
-1. "disc": boots like a PC would (UEFI, boot menu, no help) and takes pictures of the screen.
-2. "console": boots the same image with a serial console added, logs in there and asks what is running.
+"disc": boots like a PC would (UEFI, boot menu, no help) and takes pictures of the screen.
+"console": boots the same image with a serial console added, logs in there and asks what is running.
+"games": starts one game per system from GAMES.iso (see make-test-games.sh) the way the dock does, and quits it again.
 Pictures, the console log and the report end up in OUTDIR; the exit code is 1 if something essential isn't running."""
 import base64
 import json
@@ -36,9 +37,10 @@ class Machine:
     def __init__(self, name, extra):
         self.name, self.qmp_path, self.serial_path = name, out / f"{name}.qmp", out / f"{name}.serial"
         self.proc = subprocess.Popen(
-            ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "8192", "-machine", "q35",
+            ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "12288", "-machine", "q35",
              "-device", "virtio-vga,xres=1280,yres=800", "-display", "none", "-device", "virtio-net-pci,netdev=n",
-             "-netdev", "user,id=n", "-device", "qemu-xhci", "-device", "usb-tablet",
+             "-netdev", "user,id=n", "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
+             "-device", "qemu-xhci", "-device", "usb-tablet",
              "-drive", f"file={iso},media=cdrom,readonly=on",
              "-qmp", f"unix:{self.qmp_path},server=on,wait=off",
              "-serial", f"unix:{self.serial_path},server=on,wait=off", *extra])
@@ -65,6 +67,9 @@ class Machine:
             reply = json.loads(self.replies.readline())
             if "return" in reply or "error" in reply:
                 return reply
+
+    def key(self, name):
+        self.command("send-key", keys=[{"type": "qcode", "data": name}])
 
     def picture(self, label):
         """Saved as PNG; a small JPEG also goes into the job's log, so the result can be seen without the download."""
@@ -100,40 +105,46 @@ class Machine:
 def disc():
     vm = Machine("disc", ["-bios", "/usr/share/ovmf/OVMF.fd"])
     try:
-        for wait, label in ((18, "1-menu"), (60, "2-starting"), (60, "3-desktop"), (120, "4-settled")):
+        for wait, label in ((25, "1-menu"), (60, "2-starting"), (60, "3-desktop"), (120, "4-settled")):
             time.sleep(wait)
             vm.picture(label)
     finally:
         vm.stop()
 
 
-def console():
+def boot_with_console(name, extra=()):
+    """The image with a serial console added, logged in as the live user once the desktop had time to settle."""
     boot = out / "boot"
     boot.mkdir(exist_ok=True)
-    subprocess.run(["bsdtar", "-xf", str(iso), "-C", str(boot)] + [KERNEL, INITRD, "boot", "loader"], check=False)
+    subprocess.run(["bsdtar", "-xf", str(iso), "-C", str(boot)] + [KERNEL, INITRD, "loader"], check=False)
     subprocess.run(["chmod", "-R", "u+w", str(boot)], check=True)
     entries = [f.read_text() for f in sorted((boot / "loader/entries").glob("*linux.conf"))]
     options = re.search(r"(?m)^options +(.*archisosearchuuid=.*)$", "\n".join(entries))
     if not options:
         sys.exit("no archiso boot options found in the image")
     print("boot options:", options[1], flush=True)
-    vm = Machine("console", ["-kernel", str(boot / KERNEL), "-initrd", str(boot / INITRD),
-                             "-append", options[1] + " console=tty0 console=ttyS0,115200"])
+    vm = Machine(name, ["-kernel", str(boot / KERNEL), "-initrd", str(boot / INITRD),
+                        "-append", options[1] + " console=tty0 console=ttyS0,115200", *extra])
+    if not vm.wait_for(rb"login: ", 240):
+        vm.picture("no-login")
+        print(vm.log.decode(errors="replace")[-6000:])
+        sys.exit("no login prompt after four minutes; the end of the console log is above")
+    time.sleep(DESKTOP_WAIT)
+    vm.serial.sendall(b"richy\n")
+    vm.wait_for(rb"[$#] ", 20)
+    vm.serial.sendall(b"exec env TERM=dumb bash --norc --noprofile\n")      # no colours, no terminal escape codes
+    time.sleep(2)
+    code, _ = vm.ask("stty -echo cols 200; bind 'set enable-bracketed-paste off'; export PS1= PS2= PAGER=cat SYSTEMD_COLORS=0 TERM=dumb")
+    if code != 0:
+        print(vm.log.decode(errors="replace")[-4000:])
+        sys.exit("could not log in on the serial console; the end of its log is above")
+    return vm
+
+
+def console():
+    vm = boot_with_console("console")
     try:
-        if not vm.wait_for(rb"login: ", 240):
-            vm.picture("no-login")
-            print(vm.log.decode(errors="replace")[-6000:])
-            sys.exit("no login prompt after four minutes; the end of the console log is above")
-        time.sleep(DESKTOP_WAIT)
         vm.picture("1-desktop")
-        vm.serial.sendall(b"richy\n")
-        vm.wait_for(rb"[$#] ", 20)
-        vm.serial.sendall(b"exec env TERM=dumb bash --norc --noprofile\n")      # no colours, no terminal escape codes
-        time.sleep(2)
-        code, _ = vm.ask("stty -echo cols 200; bind 'set enable-bracketed-paste off'; export PS1= PS2= PAGER=cat SYSTEMD_COLORS=0 TERM=dumb")
-        if code != 0:
-            print(vm.log.decode(errors="replace")[-4000:])
-            sys.exit("could not log in on the serial console; the end of its log is above")
         broken = []
         with open(out / "report.txt", "w") as report:
             for what, command in ESSENTIAL.items():
@@ -146,21 +157,89 @@ def console():
                 code, text = vm.ask(command)
                 print(f"\n$ {command}\n{text}", flush=True)
                 report.write(f"\n$ {command}   [{code}]\n{text}\n")
-        env = "XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
         for label, command in (("2-xmb", "richy-xmb --toggle"), ("3-search", "richy-search --toggle")):
-            vm.command("send-key", keys=[{"type": "qcode", "data": "shift"}])      # wakes a screen that went dark
-            time.sleep(2)
-            print(command, vm.ask(f"{env} timeout 10 {command}"), flush=True)
+            print(command, vm.ask(f"systemd-run --user --collect {command}"), flush=True)
             time.sleep(6)
             vm.picture(label)
-            vm.command("send-key", keys=[{"type": "qcode", "data": "esc"}])
+            vm.key("esc")
             time.sleep(3)
         return broken
     finally:
         vm.stop()
 
 
-disc()
-missing = console()
+ROMS = "$HOME/Games/ROMs"
+GAMES = [("nes", f'richy-rom "{ROMS}/nes/240p Test.nes"', 12), ("snes", f'richy-rom "{ROMS}/snes/Hello World.sfc"', 12),
+         ("gb", f'richy-rom "{ROMS}/gb/240p Test GB.gb"', 12), ("gbc", f'richy-rom "{ROMS}/gbc/240p Test GBC.gbc"', 12),
+         ("gba", f'richy-rom "{ROMS}/gba/240p Test GBA.gba"', 12), ("genesis", f'richy-rom "{ROMS}/genesis/Colours.md"', 12),
+         ("n64", f'richy-rom "{ROMS}/n64/Capture the Flag.z64"', 25), ("psp", f'richy-rom "{ROMS}/psp/Tilefinch/EBOOT.PBP"', 25),
+         # the same options richy-rom gives Dolphin, on a program that isn't a disc image
+         ("dolphin", 'dolphin-emu --batch "--exec=/tmp/games/homebrew.dol" --config=Dolphin.Display.Fullscreen=True', 30),
+         ("windows", 'richy-run "/tmp/games/windows/Hello.exe"', 240)]
+EXPLAINED = [("ps1", f'richy-rom "{ROMS}/ps1/No BIOS.cue"'), ("ps2", f'richy-rom "{ROMS}/ps2/No BIOS.iso"'),
+             ("xbox", f'richy-rom "{ROMS}/xbox/No BIOS.xiso"'), ("nds", f'richy-rom "{ROMS}/nds/No emulator.nds"')]
+
+
+def games(disc_image):
+    vm = boot_with_console("games", ["-drive", f"file={Path(disc_image).resolve()},media=cdrom,readonly=on"])
+    broken = []
+
+    def start(name, command):
+        vm.ask(f"systemctl --user reset-failed t-{name} 2>/dev/null; systemd-run --user --unit=t-{name} -p RemainAfterExit=no {command}")
+
+    def running(name):
+        return vm.ask(f"systemctl --user is-active t-{name}")[1].splitlines()[-1:] == ["active"]
+
+    def log_of(name):
+        return vm.ask(f"journalctl --user -u t-{name} --no-pager -o cat | tail -25")[1]
+    try:
+        print(vm.ask("sudo mkdir -p /tmp/games && sudo mount -L RICHYTEST /tmp/games && mkdir -p ~/Games/ROMs && "
+                     "cp -r /tmp/games/ROMs/. ~/Games/ROMs/ && chmod -R u+w ~/Games && find ~/Games/ROMs -type f | wc -l"), flush=True)
+        for name, command, seconds in GAMES:
+            start(name, command)
+            time.sleep(seconds)
+            alive = running(name)
+            vm.picture(name)
+            vm.key("ret" if name == "windows" else "esc")
+            time.sleep(6)
+            left = running(name)
+            print(f"{'ok    ' if alive else 'FAILED'} {name}: {'running' if alive else 'not running'} after {seconds} s, "
+                  f"{'still there after' if left else 'closed by'} the quit key\n{log_of(name)}", flush=True)
+            broken += [] if alive else [name]
+            vm.ask(f"systemctl --user stop t-{name}")
+            time.sleep(2)
+        for name, command in EXPLAINED:
+            start(name, command)
+            time.sleep(6)
+            vm.picture(name)
+            print(f"message for {name}:\n{log_of(name)}", flush=True)
+            vm.key("esc")
+            vm.ask(f"systemctl --user stop t-{name}")
+        # the way a person does it: open the full screen menu, go to Retro, open the first game
+        vm.ask("systemd-run --user --collect richy-xmb --toggle")
+        time.sleep(5)
+        vm.picture("menu-1")
+        for step, key in enumerate(("right", "right", "ret"), 2):
+            vm.key(key)
+            time.sleep(2)
+            vm.picture(f"menu-{step}")
+        vm.key("ret")
+        time.sleep(12)
+        vm.picture("menu-5-launched")
+        print(vm.ask("pgrep -af 'richy-player|richy-rom'"), flush=True)
+        print(vm.ask("wpctl status | head -40"), vm.ask("df -h / | tail -1"), vm.ask("coredumpctl list --no-pager --no-legend"), flush=True)
+        return broken
+    finally:
+        vm.stop()
+
+
+mode = sys.argv[3]
+if mode == "disc":
+    disc()
+    missing = []
+elif mode == "games":
+    missing = games(sys.argv[4])
+else:
+    missing = console()
 if missing:
-    sys.exit("not running: " + ", ".join(missing))
+    sys.exit("not working: " + ", ".join(missing))
