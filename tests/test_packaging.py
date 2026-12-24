@@ -108,7 +108,7 @@ def test_richy_desktop_package_contents(tmp_path):
     pkg, meta = pkg_build(DESKTOP, tmp_path)
     for rel in ("usr/bin/richy-first-login", "usr/bin/richy-session", "usr/lib/richy/plasma-layout.js",
                 "usr/share/wayland-sessions/richy-desktop.desktop", "usr/share/wayland-sessions/richy-console.desktop",
-                "etc/skel/.config/kwinrulesrc", "etc/skel/.config/kglobalshortcutsrc",
+                "usr/share/sddm/themes/breeze/theme.conf.user", "etc/skel/.config/kwinrulesrc", "etc/skel/.config/kglobalshortcutsrc",
                 "etc/xdg/autostart/richy-first-login.desktop", "usr/share/backgrounds/richy/richy-wave.svg",
                 "usr/lib/sysctl.d/99-richy-gaming.conf", "usr/share/icons/hicolor/scalable/apps/richy-logo.svg",
                 "etc/xdg/mimeapps.list", "usr/share/color-schemes/RichyNeon.colors",

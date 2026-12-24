@@ -110,6 +110,7 @@ def test_sddm_autologin_and_global_pad_mouse_service(tmp_path, fake_releng):
     p = make_profile(tmp_path, fake_releng)
     sddm = (p / "airootfs/etc/sddm.conf.d/richy.conf").read_text()
     assert "User=richy" in sddm and "Session=richy-desktop.desktop" in sddm and "CursorTheme=macOS" in sddm
+    assert "Current=breeze" in sddm
     pm = p / "airootfs/etc/systemd/user/graphical-session.target.wants/richy-padmouse.service"
     assert os.readlink(pm) == "/usr/lib/systemd/user/richy-padmouse.service"
     assert (p / "airootfs/etc/hostname").read_text().strip() == "richyos"
@@ -151,7 +152,9 @@ def test_finish_install_adds_repo_and_installs_in_target(tmp_path):
                          "Server = file:///opt/richy-repo\n")
     assert "releases/download" not in (tmp_path / "conf-during-install").read_text()
     assert "pacman -Sy --noconfirm --needed richy-desktop richy-hardware richy-apps" in log.read_text()
-    assert "Session=richy-desktop.desktop" in (target / "etc/sddm.conf.d/richy.conf").read_text()
+    sddm = (target / "etc/sddm.conf.d/richy.conf").read_text()
+    assert "Session=richy-desktop.desktop" in sddm
+    assert "Current=breeze" in sddm                   # SDDM's built-in screen has a fixed 24-hour clock
 
 
 def test_finish_install_refuses_a_target_that_is_not_an_installed_system(tmp_path):

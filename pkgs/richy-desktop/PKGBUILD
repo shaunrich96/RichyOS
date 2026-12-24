@@ -33,5 +33,6 @@ package() {
   install -Dm644 "$src/data/RichyNeon.colors" "$pkgdir/usr/share/color-schemes/RichyNeon.colors"
   install -Dm644 "$src/data/90-richy-cursor.conf" "$pkgdir/usr/lib/environment.d/90-richy-cursor.conf"
   install -Dm644 "$src/data/icons-default-index.theme" "$pkgdir/etc/skel/.icons/default/index.theme"   # not /usr/share/icons/default: that is default-cursors' file
+  install -Dm644 "$src/data/sddm-theme.conf" "$pkgdir/usr/share/sddm/themes/breeze/theme.conf.user"
   install -Dm644 "$src/data/kcminputrc" "$pkgdir/etc/skel/.config/kcminputrc"
 }

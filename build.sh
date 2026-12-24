@@ -185,6 +185,7 @@ User=richy
 Session=richy-desktop.desktop
 
 [Theme]
+Current=breeze
 CursorTheme=macOS
 Font=Exo 2,10
 CONF

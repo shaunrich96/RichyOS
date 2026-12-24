@@ -155,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [disc, console, games]
+        check: [disc, console, games, install]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -163,6 +163,7 @@ jobs:
           name: richyos-iso
           path: out
       - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android      # room for the virtual disk
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils ovmf libarchive-tools imagemagick \
             genisoimage gcc-mingw-w64-x86-64 binutils-m68k-linux-gnu
@@ -172,7 +173,7 @@ jobs:
       - name: Start the ISO in a virtual machine
         run: python3 .github/scripts/boot-iso.py out/*.iso boot-test ${{ matrix.check }} games.iso
       - if: always()
-        run: rm -rf boot-test/boot boot-test/*.qmp boot-test/*.serial
+        run: rm -rf boot-test/boot boot-test/answers* boot-test/*.qcow2 boot-test/*.qmp boot-test/*.serial
       - if: always()
         uses: actions/upload-artifact@v4
         with:

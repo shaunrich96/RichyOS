@@ -52,6 +52,7 @@ cat > "$target/etc/sddm.conf.d/richy.conf" <<'CONF'
 Session=richy-desktop.desktop
 
 [Theme]
+Current=breeze
 CursorTheme=macOS
 Font=Exo 2,10
 CONF
