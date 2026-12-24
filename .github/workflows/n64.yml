@@ -13,11 +13,25 @@ jobs:
       - run: |
           set +e
           pip install -q --break-system-packages pysdl2
-          curl -fsSL -o /tmp/g.z64 https://github.com/gmcnaught/n64-capture-the-flag/releases/download/v0.3.2/capture-the-flag.z64
-          curl -fsSL -o /tmp/g.nds https://github.com/DS-Homebrew/GodMode9i/releases/latest/download/GodMode9i.nds; echo "nds exit $?"; ls -l /tmp/g.nds; head -c 12 /tmp/g.nds; echo
+          curl -fsSL -o /tmp/ctf.z64 https://github.com/gmcnaught/n64-capture-the-flag/releases/download/v0.3.2/capture-the-flag.z64
+          B=https://raw.githubusercontent.com/PeterLemon/N64/master
+          curl -fsSL -o /tmp/hello.z64 $B/HelloWorld/32BPP/HelloWorldRDP320x240/HelloWorldRDP32BPP320X240.N64
+          curl -fsSL -o /tmp/hellocpu.z64 $B/HelloWorld/32BPP/HelloWorldCPU320x240/HelloWorldCPU32BPP320X240.N64
           export PYTHONPATH=$PWD/pkgs/richy-shell HOME=/tmp RICHY_NO_DIALOG=1 PYTHONFAULTHANDLER=1 SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
-          git clone -q --depth 1 https://github.com/libretro/mupen64plus-libretro-nx /tmp/src; cd /tmp/src; git log -1 --format=%H
-          echo "=== run exits"; grep -rnI --include=*.c --include=*.cpp --include=*.h '\bexit *(' . | grep -v 'tools/\|test\|/ui-\|zlib\|libpng' | cut -c1-200 | head -60
-          echo "=== run gfx"; grep -rnI 'plugin_start_gfx' . | head; cat mupen64plus-core/src/plugin/plugin.c 2>/dev/null | grep -n -A45 'EXPORT.*plugin_start_gfx\|plugin_start_gfx(void)' | head -90
-          cd - >/dev/null
-          timeout 200 xvfb-run -a -s "-screen 0 1280x800x24" gdb -q -batch -ex 'catch syscall exit_group' -ex run -ex 'x/40i $rip' -ex 'frame 3' -ex 'x/30i $rip-90' -ex 'info proc mappings' --args python -m richy.player.main --core /usr/lib/libretro/mupen64plus_next_libretro.so --frames 300 --system-dir /tmp/sys /tmp/g.z64 2>&1 | grep -A34 '^#3'
+          cat > /tmp/t.py <<'PY'
+          import sys
+          from richy.player import libretro as L, core
+          L.LOG_WARN = 0
+          rom, cpu = sys.argv[1:3]
+          p = core.Player("/usr/lib/libretro/mupen64plus_next_libretro.so", rom, max_frames=240, system_dir="/tmp/sys", save_dir="/tmp/sav", capture=True)
+          env = p._env
+          def _env(cmd, data):
+              r = env(cmd, data)
+              if cmd == L.ENV_SET_VARIABLES and cpu != "default": p._vars["mupen64plus-cpucore"] = cpu
+              return r
+          p._env = _env
+          print("run", p.run(), "frames", p.frames, "size", p.last_size, "different bytes", len(set(p.last_frame)), "options", {k: v for k, v in p._vars.items() if "cpucore" in k or "rdp-plugin" in k}, "error", p.error, flush=True)
+          PY
+          t() { echo "=== run $1 $2" > /tmp/o.$1.$2; timeout 90 xvfb-run -a -s "-screen 0 1280x800x24" python /tmp/t.py /tmp/$1.z64 $2 2>&1 | tail -25 >> /tmp/o.$1.$2; echo "exit ${PIPESTATUS[0]}" >> /tmp/o.$1.$2; }
+          t ctf default & t ctf cached_interpreter & t ctf pure_interpreter & t hello default & t hellocpu default & wait
+          cat /tmp/o.*
