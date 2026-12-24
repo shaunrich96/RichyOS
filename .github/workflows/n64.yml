@@ -5,6 +5,7 @@ on:
 jobs:
   n64:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     container: archlinux:base-devel
     defaults: {run: {shell: bash}}
     steps:
@@ -32,6 +33,6 @@ jobs:
           p._env = _env
           print("run", p.run(), "frames", p.frames, "size", p.last_size, "different bytes", len(set(p.last_frame)), "options", {k: v for k, v in p._vars.items() if "cpucore" in k or "rdp-plugin" in k}, "error", p.error, flush=True)
           PY
-          t() { echo "=== run $1 $2" > /tmp/o.$1.$2; timeout 90 xvfb-run -a -s "-screen 0 1280x800x24" python /tmp/t.py /tmp/$1.z64 $2 2>&1 | tail -25 >> /tmp/o.$1.$2; echo "exit ${PIPESTATUS[0]}" >> /tmp/o.$1.$2; }
-          t ctf default & t ctf cached_interpreter & t ctf pure_interpreter & t hello default & t hellocpu default & wait
+          t() { echo "=== run $1 $2" > /tmp/o.$1.$2; xvfb-run -a -s "-screen 0 1280x800x24" timeout -s ABRT -k 5 60 python -u /tmp/t.py /tmp/$1.z64 $2 2>&1 | tail -25 >> /tmp/o.$1.$2; echo "exit ${PIPESTATUS[0]}" >> /tmp/o.$1.$2; }
+          for x in "ctf default" "ctf cached_interpreter" "ctf pure_interpreter" "hello default" "hellocpu default"; do sleep 1; t $x & done; wait # t ctf cached_interpreter & t ctf pure_interpreter & t hello default & t hellocpu default & wait
           cat /tmp/o.*
