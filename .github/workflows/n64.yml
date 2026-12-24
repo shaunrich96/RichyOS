@@ -16,6 +16,8 @@ jobs:
           curl -fsSL -o /tmp/g.z64 https://github.com/gmcnaught/n64-capture-the-flag/releases/download/v0.3.2/capture-the-flag.z64
           curl -fsSL -o /tmp/g.nds https://github.com/DS-Homebrew/GodMode9i/releases/latest/download/GodMode9i.nds; echo "nds exit $?"; ls -l /tmp/g.nds; head -c 12 /tmp/g.nds; echo
           export PYTHONPATH=$PWD/pkgs/richy-shell HOME=/tmp RICHY_NO_DIALOG=1 PYTHONFAULTHANDLER=1 SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
-          for f in ""; do
-          echo "=== run $f"; timeout 100 xvfb-run -a -s "-screen 0 1280x800x24" python -m richy.player.main --core /usr/lib/libretro/mupen64plus_next_libretro.so --system n64 $f --frames 300 --system-dir /tmp/sys /tmp/g.z64 2>&1 | tail -60; echo "exit ${PIPESTATUS[0]}"; done
-          echo "=== gdb"; timeout 200 xvfb-run -a -s "-screen 0 1280x800x24" gdb -q -batch -ex 'handle SIGSEGV nostop noprint pass' -ex 'catch syscall exit_group' -ex run -ex bt --args python -m richy.player.main --core /usr/lib/libretro/mupen64plus_next_libretro.so --frames 300 --system-dir /tmp/sys /tmp/g.z64 2>&1 | grep -v 'New Thread\|exited\]\|vfork' | tail -60
+          git clone -q --depth 1 https://github.com/libretro/mupen64plus-libretro-nx /tmp/src; cd /tmp/src; git log -1 --format=%H
+          echo "=== run exits"; grep -rnI --include=*.c --include=*.cpp --include=*.h '\bexit *(' . | grep -v 'tools/\|test\|/ui-\|zlib\|libpng' | cut -c1-200 | head -60
+          echo "=== run gfx"; grep -rnI 'plugin_start_gfx' . | head; cat mupen64plus-core/src/plugin/plugin.c 2>/dev/null | grep -n -A45 'EXPORT.*plugin_start_gfx\|plugin_start_gfx(void)' | head -90
+          cd - >/dev/null
+          timeout 200 xvfb-run -a -s "-screen 0 1280x800x24" gdb -q -batch -ex 'catch syscall exit_group' -ex run -ex 'x/40i $rip' -ex 'frame 3' -ex 'x/30i $rip-90' -ex 'info proc mappings' --args python -m richy.player.main --core /usr/lib/libretro/mupen64plus_next_libretro.so --frames 300 --system-dir /tmp/sys /tmp/g.z64 2>&1 | grep -A34 '^#3'
