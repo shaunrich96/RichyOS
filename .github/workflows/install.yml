@@ -2,6 +2,7 @@ name: Install check
 on:
   pull_request:
     paths: [.github/workflows/install.yml, .github/scripts/boot-iso.py]
+concurrency: {group: install-check, cancel-in-progress: true}
 permissions: {actions: read, contents: read}
 jobs:
   install:

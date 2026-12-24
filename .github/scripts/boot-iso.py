@@ -249,6 +249,7 @@ def install():
         time.sleep(DESKTOP_WAIT)
         vm.picture("2-desktop")
         log_in(vm, USER, PASSWORD)
+        vm.ask(f"echo {PASSWORD} | sudo -S -v")          # the report uses sudo, which must not stop to ask
         broken = check(vm, USER)
         print(vm.ask(f"echo {PASSWORD} | sudo -S pacman -Sy 2>&1 | tail; grep -A4 '^.richy' /etc/pacman.conf; systemctl list-timers --no-pager | cat; "
                      "systemctl is-enabled NetworkManager bluetooth sddm; localectl; timedatectl | head -4; id", 120)[1], flush=True)
