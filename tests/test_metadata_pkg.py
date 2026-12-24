@@ -634,3 +634,15 @@ def test_a_big_disc_image_is_fingerprinted_from_its_ends_instead_of_read_whole(s
     assert len(roms) == 2 and read["bytes"] < 80 * 1024 * 1024, read           # not 2 x 2 x 300 MiB
     by_name = {r.filename: r for r in roms}
     assert by_name["Big.iso"].md5 and by_name["Big.iso"].md5 != by_name["Other.iso"].md5     # still tells the games apart
+
+
+def test_the_launcher_icon_is_one_the_package_installs(tmp_path):
+    """Icon=richy-metadata named an icon nothing installed, so the menu showed a blank square."""
+    from tests.test_packaging import pkg_build
+    icon = [l.split("=", 1)[1] for l in (PKG / "richy-metadata-ui.desktop").read_text().splitlines() if l.startswith("Icon=")][0]
+    pkg, _ = pkg_build(PKG, tmp_path)
+    svg = pkg / f"usr/share/icons/hicolor/scalable/apps/{icon}.svg"
+    assert svg.is_file(), icon
+    import xml.etree.ElementTree as ET
+    root = ET.parse(svg).getroot()                      # a real, well-formed picture
+    assert root.tag.endswith("svg") and root.get("viewBox")

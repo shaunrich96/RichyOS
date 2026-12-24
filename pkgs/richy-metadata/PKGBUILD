@@ -18,4 +18,5 @@ package() {
   install -Dm755 "$src/bin/richy-metadata" "$pkgdir/usr/bin/richy-metadata"
   install -Dm755 "$src/bin/richy-metadata-ui" "$pkgdir/usr/bin/richy-metadata-ui"
   install -Dm644 "$src/richy-metadata-ui.desktop" "$pkgdir/usr/share/applications/richy-metadata-ui.desktop"
+  install -Dm644 "$src/richy-metadata.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/richy-metadata.svg"
 }
