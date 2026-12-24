@@ -386,8 +386,8 @@ class Player:
 
     def load_state_file(self):
         f = self._state_file()
-        if f.exists():
-            self.core.load_state(f.read_bytes())
+        if f.exists() and self.core.load_state(f.read_bytes()) and self.achievements:
+            self.achievements.reset()          # the game just jumped: what the trophies were watching no longer applies
 
     def step(self) -> bool:
         """Run one frame. Returns False when the player should stop."""

@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 from dataclasses import dataclass
@@ -78,6 +79,11 @@ class Config:
 
 def default_config_path() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "richy" / "retroachievements.json"
+
+
+def default_pending_path() -> Path:
+    """Unlocks earned while the server could not be reached, waiting to be sent."""
+    return Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "richy" / "ra-pending.json"
 
 
 def _read_json(path) -> dict:
@@ -200,12 +206,39 @@ def load_lib(path) -> C.CDLL:
     lib.rc_client_begin_identify_and_load_game.argtypes = [C.c_void_p, C.c_uint32, C.c_char_p, C.c_void_p, C.c_size_t,
                                                            RESULT_CB, C.c_void_p]
     lib.rc_client_do_frame.argtypes = [C.c_void_p]
+    lib.rc_client_reset.argtypes = [C.c_void_p]
     lib.rc_client_get_user_info.restype = C.POINTER(_User)
     lib.rc_client_get_user_info.argtypes = [C.c_void_p]
     lib.rc_client_get_game_info.restype = C.POINTER(_Game)
     lib.rc_client_get_game_info.argtypes = [C.c_void_p]
     lib.rc_client_unload_game.argtypes = [C.c_void_p]
     return lib
+
+
+def _retryable(status) -> bool:
+    """An answer that says 'try again later' rather than 'got it' (or 'no')."""
+    return status == NETWORK_ERROR or status == 429 or status >= 500 or status <= 0
+
+
+def _award_entry(url, post):
+    """{'url', 'post'} for an unlock submission (without the sign-in token), else None."""
+    if not isinstance(url, str) or not isinstance(post, str):
+        return None
+    fields = dict(urllib.parse.parse_qsl(post))
+    if fields.get("r") != "awardachievement":
+        return None
+    fields.pop("t", None)
+    return {"url": url, "post": urllib.parse.urlencode(fields)}
+
+
+def _valid_pending(e) -> bool:
+    """Whatever is in the file is only ever sent to RetroAchievements, and only as an unlock submission."""
+    if not (isinstance(e, dict) and isinstance(e.get("url"), str) and isinstance(e.get("post"), str)):
+        return False
+    host = urllib.parse.urlsplit(e["url"])
+    if host.scheme != "https" or not (host.hostname == "retroachievements.org" or (host.hostname or "").endswith(".retroachievements.org")):
+        return False
+    return dict(urllib.parse.parse_qsl(e["post"])).get("r") == "awardachievement"
 
 
 class _DaemonPool:
@@ -246,9 +279,13 @@ class _DaemonPool:
 class Session:
     """One RetroAchievements session: a user, and (once start() is used) one loaded game."""
 
-    def __init__(self, lib, read_memory, http=http_post, notify=None, hardcore=False):
+    def __init__(self, lib, read_memory, http=http_post, notify=None, hardcore=False, pending=None):
         self.lib = load_lib(lib) if isinstance(lib, (str, Path)) else lib
         self.read_memory, self.http, self.notify = read_memory, http, notify or (lambda toast: None)
+        self._pending_path = Path(pending) if pending else None
+        self._journal_lock = threading.Lock()
+        self._token = None
+        self._dirty = False                 # an answer was handed to rcheevos since the last frame
         self.username = self.game_title = self.error = None
         self.ready = self.finished = False
         self._login = None
@@ -280,11 +317,68 @@ class Session:
             self._pool.submit(self._http_job, url, post, ctype, callback, cbdata)
 
     def _http_job(self, url, post, ctype, callback, cbdata):
+        entry = self._journal_add(url, post)         # an unlock is written down before it is sent
         try:
             body, status = self.http(url, post, ctype)
         except Exception as e:                       # offline, DNS, TLS, a bug in a fake: all just "no answer"
             body, status = str(e).encode() or b"network error", NETWORK_ERROR
+        if entry is not None and not _retryable(status):
+            self._journal_remove(entry)              # the server has answered: it is no longer ours to keep
         self._done.put((callback, cbdata, body, status))
+
+    # -- unlocks that could not be sent ------------------------------------------------------------------------------
+    def _journal_load(self) -> list:
+        data = _read_json(self._pending_path) if self._pending_path else {}
+        items = data.get("pending") if isinstance(data, dict) else None
+        return [e for e in items if _valid_pending(e)] if isinstance(items, list) else []
+
+    def _journal_save(self, items: list) -> None:
+        try:
+            _write_private(self._pending_path, {"pending": items})
+        except OSError:
+            pass                                     # a read-only home must not stop the game
+
+    def _journal_add(self, url, post):
+        entry = _award_entry(url, post)
+        if entry is None or not self._pending_path:
+            return None
+        with self._journal_lock:
+            items = [e for e in self._journal_load() if e["post"] != entry["post"]]
+            items.append(entry)
+            self._journal_save(items)
+        return entry
+
+    def _journal_remove(self, entry) -> None:
+        with self._journal_lock:
+            items = [e for e in self._journal_load() if e["post"] != entry["post"]]
+            self._journal_save(items)
+
+    def _replay_pending(self) -> None:
+        """Send what an earlier session could not (the player closed before the connection came back)."""
+        if not self._pending_path:
+            return
+        with self._journal_lock:
+            mine = [e for e in self._journal_load() if dict(urllib.parse.parse_qsl(e["post"])).get("u") == self.username]
+        if mine:
+            self._pool.submit(self._replay_job, mine)
+
+    def _replay_job(self, entries) -> None:
+        sent = 0
+        for e in entries:
+            if not self._alive:
+                return
+            fields = dict(urllib.parse.parse_qsl(e["post"]))
+            fields["t"] = self._token or ""          # the token is never stored: use today's
+            try:
+                body, status = self.http(e["url"], urllib.parse.urlencode(fields), "application/x-www-form-urlencoded")
+            except Exception:
+                continue                             # still offline: it stays in the file for next time
+            if _retryable(status):
+                continue
+            self._journal_remove(e)
+            sent += 1
+        if sent:
+            self.notify(Toast("info", "RetroAchievements", f"Sent {sent} achievement{'s' if sent != 1 else ''} you earned offline."))
 
     def _on_event(self, event, _client):
         try:
@@ -312,6 +406,7 @@ class Session:
             except queue.Empty:
                 return
             resp = _Response(body, len(body), status)
+            self._dirty = True
             callback(C.byref(resp), cbdata)
 
     def wait(self, predicate, timeout=10.0) -> bool:
@@ -329,6 +424,13 @@ class Session:
         if self.client:
             self.pump()
             self.lib.rc_client_do_frame(self.client)
+            self._dirty = False
+
+    def reset(self) -> None:
+        """The emulation jumped (a save state was loaded): forget what the trophies were tracking, so a value that
+        merely differs from the one before the jump cannot count as the game having done something."""
+        if self.client:
+            self.lib.rc_client_reset(self.client)
 
     # -- sign in ------------------------------------------------------------------------------------------------------
     def _result_cb(self, fn):
@@ -351,7 +453,7 @@ class Session:
     # -- play ---------------------------------------------------------------------------------------------------------
     def start(self, username, token, console_id, rom_path) -> None:
         """Sign in with a saved token, then identify and load the game; both finish while the game is already running."""
-        self.username = username
+        self.username, self._token = username, token
         self._console, self._rom = console_id, str(rom_path)
         cb = self._result_cb(self._after_login)
         self.lib.rc_client_begin_login_with_token(self.client, username.encode(), token.encode(), cb, None)
@@ -366,6 +468,7 @@ class Session:
                 self._toast_once(Toast("error", "RetroAchievements unreachable",
                                        "Achievements will not count in this session."))
             return
+        self._replay_pending()
         cb = self._result_cb(self._after_load)
         self.lib.rc_client_begin_identify_and_load_game(self.client, self._console, self._rom.encode(), None, 0, cb, None)
 
@@ -388,6 +491,12 @@ class Session:
             self.notify(toast)
 
     def close(self) -> None:
+        if self.client and self.ready and self._dirty:
+            # rcheevos raises a pending "mastered" event while it unloads the game, and (unmodified upstream code)
+            # reads the already-detached game doing so: a segfault.  One more evaluation, with the core still loaded,
+            # raises it while the game is there.
+            self.lib.rc_client_do_frame(self.client)
+            self._dirty = False
         self._alive = False
         self._pool.shutdown()
         if self.client:
@@ -455,11 +564,14 @@ class PlayerHook:
     def frame(self) -> None:
         self.session.frame()
 
+    def reset(self) -> None:
+        self.session.reset()
+
     def close(self) -> None:
         self.session.close()
 
 
-def player_hook(rom_path, system_id, config_path=None, http=http_post, notify=None, env=None):
+def player_hook(rom_path, system_id, config_path=None, http=http_post, notify=None, env=None, pending_path=None):
     """A PlayerHook, or None: not signed in, switched off, system not on RetroAchievements, or no runtime library."""
     cfg = load_config(config_path)
     console = console_id(system_id)
@@ -467,7 +579,7 @@ def player_hook(rom_path, system_id, config_path=None, http=http_post, notify=No
         return None
     try:
         session = Session(lib_path(env), lambda a, n: None, http=http, notify=notify or Toaster().show,
-                          hardcore=cfg.hardcore)
+                          hardcore=cfg.hardcore, pending=pending_path or default_pending_path())
     except OSError:
         return None
     return PlayerHook(session, console, rom_path, cfg.username, cfg.token)

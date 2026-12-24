@@ -223,3 +223,37 @@ def test_a_failed_sram_write_keeps_the_previous_save(tmp_path, fakecore, monkeyp
     assert not list((tmp_path / "saves").glob("*.tmp"))
     monkeypatch.undo()
     p.close()
+
+
+def test_loading_a_save_state_tells_the_achievements_to_reset(tmp_path, fakecore):
+    class Hook:
+        def __init__(self):
+            self.calls = []
+
+        def attach(self, lib):
+            self.calls.append("attach")
+
+        def frame(self):
+            pass
+
+        def reset(self):
+            self.calls.append("reset")
+
+        def close(self):
+            pass
+    from richy.player.core import Player
+    rom = tmp_path / "a.nes"
+    rom.write_bytes(b"x" * 64)
+    hook = Player(fakecore, rom, headless=True, save_dir=tmp_path / "saves", system_dir=tmp_path / "bios")
+    hook.achievements = h = Hook()
+    hook.open()
+    try:
+        hook.step()
+        hook.load_state_file()                       # no state saved yet: nothing was loaded, nothing to reset
+        assert h.calls == ["attach"]
+        hook.save_state_file()
+        hook.step()
+        hook.load_state_file()
+        assert h.calls == ["attach", "reset"]
+    finally:
+        hook.close()

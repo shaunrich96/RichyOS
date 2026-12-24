@@ -18,8 +18,9 @@ from richy.systems import SYSTEMS
 class FakeRA:
     """Callable with the same shape as achievements.http_post: (url, data, content_type) -> (body, status)."""
 
-    def __init__(self, threshold=10, login_ok=True, game_id=77, down=False):
+    def __init__(self, threshold=10, login_ok=True, game_id=77, down=False, memaddr=None, award_down=False):
         self.threshold, self.login_ok, self.game_id, self.down = threshold, login_ok, game_id, down
+        self.memaddr, self.award_down = memaddr, award_down
         self.requests = []
         self.lock = threading.Lock()
 
@@ -27,6 +28,8 @@ class FakeRA:
         if self.down:
             raise OSError("network is unreachable")
         q = {k: v[0] for k, v in urllib.parse.parse_qs(data).items()}
+        if self.award_down and q.get("r") == "awardachievement":
+            raise OSError("network is unreachable")             # only the unlock submission fails
         with self.lock:
             self.requests.append(q)
         r = q.get("r")
@@ -41,7 +44,7 @@ class FakeRA:
                 {"AchievementSetId": 1, "GameId": self.game_id, "Title": "Fake Quest", "Type": "core",
                  "ImageIconUrl": "https://media.retroachievements.org/Images/000001.png",
                  "Achievements": [{"ID": 501, "Title": "Warm Up", "Description": "Run for a while", "Flags": 3, "Points": 5,
-                                   "MemAddr": f"0xH0000>={self.threshold}", "Author": "me", "BadgeName": "00234",
+                                   "MemAddr": self.memaddr or f"0xH0000>={self.threshold}", "Author": "me", "BadgeName": "00234",
                                    "Created": 1700000000, "Modified": 1700000000, "Type": "", "Rarity": 50.0,
                                    "RarityHardcore": 20.0,
                                    "BadgeURL": "https://media.retroachievements.org/Badge/00234.png",
@@ -350,7 +353,8 @@ def test_player_reports_a_real_core_unlocking_an_achievement(rcheevos_lib, fakec
     ra.save_credentials(cfg, "tester", "tok123")
     os.environ["RICHY_RCHEEVOS_LIB"] = rcheevos_lib
     try:
-        hook = ra.player_hook(rom, "nes", config_path=cfg, http=FakeRA(threshold=10), notify=toasts.append)
+        hook = ra.player_hook(rom, "nes", config_path=cfg, http=FakeRA(threshold=10), notify=toasts.append,
+                              pending_path=tmp_path / "pending.json")
     finally:
         del os.environ["RICHY_RCHEEVOS_LIB"]
     p = Player(fakecore, rom, headless=True, save_dir=tmp_path / "saves", system_dir=tmp_path / "bios", achievements=hook)
@@ -397,3 +401,97 @@ def test_a_slow_request_does_not_keep_the_player_alive_after_it_quits(rcheevos_l
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
     assert "closed" in out.stdout, out.stderr
     assert __import__("time").monotonic() - t0 < 6
+
+
+# ---- unlocks earned while offline survive the player closing --------------------------------------------------------
+
+def test_an_unlock_that_could_not_be_sent_is_sent_the_next_time_you_play(rcheevos_lib, rom, tmp_path):
+    pending = tmp_path / "state" / "pending.json"
+    box, toasts = {"frame": 0}, []
+    offline = FakeRA(threshold=10, award_down=True)
+    s = new_session(rcheevos_lib, offline, box, toasts, pending=pending)
+    s.start("tester", "tok123", 7, str(rom))
+    assert s.wait(lambda: s.ready, 5), s.error
+    run_frames(s, box, 20)
+    s.wait(lambda: any(t.kind == "achievement" for t in toasts), 5)
+    assert s.wait(lambda: pending.exists() and json.loads(pending.read_text())["pending"], 5)
+    s.close()                                                    # the player quits before the connection came back
+    assert oct(pending.stat().st_mode & 0o777) == "0o600"        # private, like the credentials file
+    assert "tok123" not in pending.read_text()                    # and the sign-in token is not copied into it
+
+    box2, toasts2, online = {"frame": 0}, [], FakeRA(threshold=10)
+    s2 = new_session(rcheevos_lib, online, box2, toasts2, pending=pending)
+    s2.start("tester", "tok123", 7, str(rom))
+    assert s2.wait(lambda: online.asked("awardachievement"), 5), "the saved unlock was never sent"
+    assert online.asked("awardachievement")[0]["a"] == "501"
+    assert s2.wait(lambda: json.loads(pending.read_text())["pending"] == [], 5)
+    assert s2.wait(lambda: any("offline" in t.body.lower() for t in toasts2 if t.kind == "info"), 5)
+    s2.close()
+
+
+def test_an_unlock_that_was_sent_is_not_kept_for_later(rcheevos_lib, rom, tmp_path):
+    pending = tmp_path / "pending.json"
+    box, toasts, srv = {"frame": 0}, [], FakeRA(threshold=10)
+    s = new_session(rcheevos_lib, srv, box, toasts, pending=pending)
+    s.start("tester", "tok123", 7, str(rom))
+    s.wait(lambda: s.ready, 5)
+    run_frames(s, box, 20)
+    assert s.wait(lambda: srv.asked("awardachievement"), 5)
+    assert s.wait(lambda: not pending.exists() or json.loads(pending.read_text())["pending"] == [], 5)
+    s.close()
+
+
+def test_a_broken_or_hostile_pending_file_is_ignored(rcheevos_lib, rom, tmp_path):
+    pending = tmp_path / "pending.json"
+    for junk in ("not json", "[]", '{"pending": "x"}', '{"pending": [1, {"url": 5}, {"url": "ftp://x", "post": "r=awardachievement"}]}'):
+        pending.write_text(junk)
+        box, toasts, srv = {"frame": 0}, [], FakeRA(threshold=200)
+        s = new_session(rcheevos_lib, srv, box, toasts, pending=pending)
+        s.start("tester", "tok123", 7, str(rom))
+        assert s.wait(lambda: s.ready, 5), s.error
+        s.close()
+        assert srv.asked("awardachievement") == []                  # nothing odd is ever sent
+
+
+def test_loading_a_save_state_resets_the_trophy_tracking_so_a_jump_in_memory_cannot_unlock_one(rcheevos_lib, rom):
+    """The trophy fires when the byte goes from 4 to 5.  A loaded state that lands on 5 right after a 4 is not that."""
+    def play(reset):
+        box, toasts = {"frame": 0}, []
+        s = new_session(rcheevos_lib, FakeRA(memaddr="0xH0000=5_d0xH0000=4"), box, toasts)
+        s.start("tester", "tok123", 7, str(rom))
+        assert s.wait(lambda: s.ready, 5), s.error
+        run_frames(s, box, 2, start=3)                            # the byte is 3, then 4
+        if reset:
+            s.reset()                                             # the player has just loaded a state
+        run_frames(s, box, 1, start=5)                            # it reads 5
+        s.wait(lambda: any(t.kind == "achievement" for t in toasts), 0.5)
+        s.close()
+        return [t.title for t in toasts if t.kind == "achievement"]
+    assert play(reset=False) == ["Warm Up"]                       # the control: the condition does fire from 4 to 5
+    assert play(reset=True) == []
+
+
+def test_closing_right_after_the_server_confirms_the_last_trophy_does_not_crash(rcheevos_lib, rom, tmp_path):
+    """rcheevos (unmodified) dereferences the unloaded game when it raises a pending 'mastered' event while the client is
+    destroyed.  That used to be a segfault on the way out of the player; it runs in a child so a crash is a failure, not a
+    dead test run."""
+    import subprocess
+    import sys
+    code = f"""
+import sys
+sys.path[:0] = [{str(Path(ra.__file__).resolve().parents[1])!r}, {str(Path(__file__).resolve().parent)!r}]
+from test_achievements import FakeRA, new_session, run_frames
+box, toasts = {{"frame": 0}}, []
+s = new_session({str(rcheevos_lib)!r}, FakeRA(threshold=10), box, toasts)
+s.start("tester", "tok123", 7, {str(rom)!r})
+assert s.wait(lambda: s.ready, 5), s.error
+run_frames(s, box, 11)                              # frame 10 is the one that earns the trophy: the last frame played
+import time
+time.sleep(0.4)                                    # the server's answer comes back after it ...
+s.pump()                                           # ... and is handed to rcheevos with no frame left to raise 'mastered'
+assert any(t.kind == "achievement" for t in toasts)
+s.close()
+print("closed")
+"""
+    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "closed" in r.stdout, (r.returncode, r.stderr[-400:])
