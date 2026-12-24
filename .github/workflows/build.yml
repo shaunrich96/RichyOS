@@ -56,6 +56,9 @@ jobs:
             libdbus-1-3 libfontconfig1 libglib2.0-0 libnss3 libpulse0 shellcheck libarchive-tools
           pip install -q pytest pyside6 psutil aiohttp numpy pysdl2 pysdl2-dll pillow evdev pyopengl
       - run: python -m pytest -q -rs
+      - name: The real box art server still answers (only a warning, since it isn't ours)
+        continue-on-error: true
+        run: timeout 180 python .github/scripts/check-covers.py
 
   own:
     runs-on: ubuntu-latest

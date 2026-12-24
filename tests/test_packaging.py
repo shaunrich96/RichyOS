@@ -90,6 +90,8 @@ def test_richy_shell_package_contents_and_no_retroarch(tmp_path):
                 "usr/lib/udev/rules.d/71-richy-input.rules", "usr/lib/modules-load.d/richy-uinput.conf",
                 "usr/bin/richy-presence", "usr/lib/systemd/user/richy-presence.service",
                 "usr/lib/richy/richy/presence.py",
+                "usr/bin/richy-sounds", "usr/share/sounds/Richy/index.theme", "usr/share/sounds/Richy/stereo/richy-startup.oga",
+                "usr/share/sounds/Richy/stereo/message-new-instant.oga",
                 "usr/bin/richy-search", "usr/lib/richy/richy/search/engine.py", "usr/lib/richy/richy/search/Main.qml",
                 "usr/share/applications/richy-search.desktop", "etc/xdg/autostart/richy-search.desktop"):
         assert (pkg / rel).exists(), rel
@@ -114,7 +116,7 @@ def test_richy_desktop_package_contents(tmp_path):
                 "usr/lib/sysctl.d/99-richy-gaming.conf", "usr/share/icons/hicolor/scalable/apps/richy-logo.svg",
                 "etc/xdg/mimeapps.list", "usr/share/color-schemes/RichyNeon.colors",
                 "usr/lib/environment.d/90-richy-cursor.conf", "etc/skel/.icons/default/index.theme",
-                "etc/skel/.config/kcminputrc"):
+                "etc/skel/.config/kcminputrc", "etc/skel/.config/kdeglobals"):
         assert (pkg / rel).exists(), rel
     deps = meta["DEPENDS"].split()
     for d in ("richy-shell", "plasma-desktop", "whitesur-kde-theme", "whitesur-icon-theme", "sddm",

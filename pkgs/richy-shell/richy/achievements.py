@@ -16,12 +16,10 @@ import argparse
 import ctypes as C
 import html
 import json
-import math
 import os
 import queue
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -30,11 +28,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import wave
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import chd
+from . import chd, sounds
 
 USER_AGENT = "RichyOS/0.1 (rcheevos)"
 DEFAULT_LIB = "/usr/lib/richy/librcheevos.so"
@@ -595,22 +592,6 @@ def player_hook(rom_path, system_id, config_path=None, http=http_post, notify=No
 
 # ---- popups ---------------------------------------------------------------------------------------------------------
 
-def make_chime(path) -> None:
-    """A short rising three-note chime (16-bit mono WAV)."""
-    rate, notes = 44100, [(659.25, 0.12), (783.99, 0.12), (1046.5, 0.36)]
-    frames = bytearray()
-    for freq, length in notes:
-        n = int(rate * length)
-        for i in range(n):
-            env = math.exp(-5.0 * i / n) * min(1.0, i / 200)
-            sample = env * (0.6 * math.sin(2 * math.pi * freq * i / rate) + 0.25 * math.sin(4 * math.pi * freq * i / rate))
-            frames += struct.pack("<h", int(sample * 20000))
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate)
-        w.writeframes(bytes(frames))
-
-
 def notify_argv(toast: Toast, icon: str) -> list:
     if toast.kind == "achievement":
         summary = "Achievement unlocked"
@@ -630,7 +611,6 @@ def _spawn(argv, **kw):
 
 class Toaster:
     STOCK_ICON = "richy-trophy"
-    PLAYERS = ("pw-play", "paplay", "aplay")
 
     def __init__(self, run=_spawn, fetch=http_get, cache_dir=None, which=shutil.which, threaded=True):
         self.run, self.fetch, self.which, self.threaded = run, fetch, which, threaded
@@ -661,12 +641,10 @@ class Toaster:
             icon = self._badge(toast.icon_url) or self.STOCK_ICON
             self.run(notify_argv(toast, icon))
             if toast.kind in ("achievement", "mastered"):
-                player = next((p for p in self.PLAYERS if self.which(p)), None)
-                if player:
-                    chime = self.cache / "chime.wav"
-                    if not chime.exists():
-                        make_chime(chime)
-                    self.run([player, str(chime)])
+                file = sounds.find("trophy") if sounds.enabled() else None
+                argv = sounds.play_argv(file, self.which) if file else None
+                if argv:
+                    self.run(argv)
         except Exception as err:             # a popup must never take the game down
             print(f"richy achievements: {err}", file=sys.stderr)
 
