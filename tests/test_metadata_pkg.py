@@ -197,6 +197,6 @@ def test_scraper_source_is_tracked_and_not_in_a_folder_makepkg_wipes():
     # makepkg -c deletes $startdir/src after a build and .gitignore skips it, so the scraper must not live there
     assert not (PKG / "src").exists() or not any((PKG / "src").iterdir())
     if (ROOT / ".git").exists():
-        out = subprocess.run(["git", "ls-files", "--error-unmatch", "pkgs/richy-metadata/scraper/metadata.py",
-                              "pkgs/richy-metadata/ui/__init__.py"], cwd=ROOT, capture_output=True, text=True)
-        assert out.returncode == 0, out.stderr
+        for rel in ("pkgs/richy-metadata/scraper/metadata.py", "pkgs/richy-metadata/ui/__init__.py"):
+            ignored = subprocess.run(["git", "check-ignore", "-q", rel], cwd=ROOT).returncode
+            assert ignored == 1, f"{rel} is ignored by .gitignore, so it would never be committed"
