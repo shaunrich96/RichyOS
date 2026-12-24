@@ -70,7 +70,7 @@ jobs:
         run: |
           revisions=""
           for p in ${{ matrix.packages }}; do
-            rev="$(git ls-remote "https://aur.archlinux.org/$p.git" HEAD | cut -c1-12)"
+            rev="$(git ls-remote "https://aur.archlinux.org/$p.git" refs/heads/master | cut -c1-12)"
             [ -n "$rev" ] || { echo "::error::$p is not in the AUR"; exit 1; }
             revisions+="-$p-$rev"
           done
@@ -84,7 +84,6 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           .github/scripts/as-builder.sh ./build.sh aur ${{ matrix.packages }}
-          rm -f build/repo/*-debug-*.pkg.tar.*
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.key.outputs.name }}

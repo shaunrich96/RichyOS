@@ -266,6 +266,13 @@ def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):
         "first-1.pkg.tar.zst", "ours-1.pkg.tar.zst", "second-1.pkg.tar.zst", "third-1.pkg.tar.zst"]
 
 
+def test_package_files_get_names_that_a_github_release_keeps(arch_tools):
+    (arch_tools.build / "repo").mkdir(parents=True)
+    (arch_tools.build / "repo/thing++-2:1.0-1-any.pkg.tar.zst").write_text("x")
+    assert arch_tools("index")[0].returncode == 0
+    assert [f.name for f in (arch_tools.build / "repo").glob("*.pkg.tar.zst")] == ["thing++-2.1.0-1-any.pkg.tar.zst"]
+
+
 def test_building_the_image_again_starts_afresh(arch_tools):
     assert arch_tools("repo")[0].returncode == 0
     for attempt in range(2):

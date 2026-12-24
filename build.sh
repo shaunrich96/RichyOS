@@ -51,11 +51,24 @@ cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or onl
     ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
     if [ "$how" = install ]; then install_built "$build/aur/$name"; fi
   done 3< "$here/iso/aur-packages.txt"
+  tidy_repo
 }
 
-cmd_index() {  # the pacman database of build/repo; debug symbols are left out, they would only make the image bigger
+tidy_repo() {  # drop debug symbols, which would only make the image bigger, and use file names that GitHub keeps as they are:
+               # the ":" of a version epoch would be changed on upload, and pacman would then ask for a file that isn't there
+  local f name
+  rm -f "$build"/repo/*-debug-*.pkg.tar.*
+  for f in "$build"/repo/*.pkg.tar.*; do
+    [ -f "$f" ] || continue
+    name="$(basename "$f")"
+    if [ "$name" != "${name//[^A-Za-z0-9._+-]/.}" ]; then mv -f "$f" "$build/repo/${name//[^A-Za-z0-9._+-]/.}"; fi
+  done
+}
+
+cmd_index() {  # the pacman database of build/repo
   command -v repo-add >/dev/null || die "repo-add not found (run this on Arch Linux)"
-  rm -f "$build"/repo/richy.db* "$build"/repo/richy.files* "$build"/repo/*-debug-*.pkg.tar.*
+  rm -f "$build"/repo/richy.db* "$build"/repo/richy.files*
+  tidy_repo
   repo-add "$build/repo/richy.db.tar.zst" "$build"/repo/*.pkg.tar.zst
 }
 
