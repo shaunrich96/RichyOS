@@ -33,10 +33,12 @@ a GPU or a controller, so it was never booted. Read [Untested here](#untested-he
 sudo pacman -S --needed archiso base-devel git devtools
 ./build.sh repo           # as your normal user: builds our packages + the AUR ones in iso/aur-packages.txt
 ./build.sh profile        # assembles build/profile from archiso's releng profile
-sudo ./build.sh iso       # -> out/richyos-*.iso
+sudo ./build.sh iso       # -> out/richyos-*.iso (always from scratch: it assembles the profile again too)
+./build.sh all            # or all of it in one go, as your normal user (sudo asks for your password on the way)
 ```
 `build.sh repo` compiles AUR packages (PCSX2 is a big one) and our own `richy-rcheevos` (a small C library, needs `gcc`).
-If an AUR package fails, fix or drop it from `iso/aur-packages.txt` and from the `depends` of the package that needs it.
+A line `name install` in `iso/aur-packages.txt` also installs that package on the build machine, because a later one needs it
+(`rapidyaml`, for PCSX2). If an AUR package fails, fix or drop it from `iso/aur-packages.txt` and from the `depends` of the package that needs it.
 `steam` needs the `multilib` repository enabled in the image's `pacman.conf`.
 
 ## Install it
@@ -99,6 +101,8 @@ it is the same on Xbox, PlayStation and 8BitDo pads:
 - **PSP**: `.iso`/`.cso`; a `.pbp` counts as PS1 unless it sits in a `psp/` folder.
 - **GameCube / Wii**: `.iso .gcm .gcz .ciso .tgc .rvz .wbfs .wia .wad` through Dolphin. **Xbox 360 is not supported** (no usable emulator).
 - **Vita**: install the game once in Vita3K (`.vpk`/`.zip`/`.pkg` open its installer, firmware needed); it then shows in the XMB.
+- **`.md` and `.m3u`** files are normally text and music, so outside a `genesis` or `ps1` folder they only count as games when
+  they really are a Mega Drive dump or a list of discs. Open those from the dock or the Files app.
 - **Built-in player keys**: Esc quit, F5 save state, F7 load state, F11 fullscreen; keyboard: arrows, Z/X/A/S, Q/W/E/R, Enter, Right-Shift.
   On a pad: **Guide**, or **Select/Back + Start**, quits; **Select + R1** saves a state, **Select + L1** loads it.
   Several players: the keyboard and the first pad are player 1, each further pad is the next player, in the order they were plugged in
@@ -122,7 +126,8 @@ the ROM's tile; a ROM with no cover, or a missing or damaged database, just keep
    The code also knows a fifth service, ScreenScraper, but its lookup was never finished (it finds nothing), so it is not offered here.
    The four above were written against the services' published formats and checked only against made-up replies, never against the
    real services: if one finds nothing, start with `richy-metadata fetch` in a terminal and read what it logs.
-2. `richy-metadata scan` lists what it finds in `~/Games/ROMs`; `richy-metadata fetch` looks the games up;
+2. `richy-metadata scan` lists what it finds in `~/Games/ROMs`; `richy-metadata fetch` looks the games up
+   (`--provider mobygames` asks only that one, `--rom FILE` only looks up that game);
    `richy-metadata download` saves the covers. `richy-metadata ui` (or the *RichyOS Metadata Manager* app) is the same in a window.
 3. The dock rereads its lists whenever you open a category or the full XMB (and once a minute), so new covers appear on their own.
    A ROM you move to another folder keeps its cover (it is found again by its fingerprint; a copy gets its own entry). Images over
@@ -163,7 +168,7 @@ Waydroid needs kernel binder support: the stock Arch kernel has it built in sinc
 only the token (`~/.config/richy/retroachievements.json`, mode 0600). After that, every achievement you unlock in the built-in
 player pops up as a notification with its badge and a chime. `richy-achievements test-popup` shows what it looks like,
 `status` and `logout` do what they say. It uses the official `rcheevos` library, **softcore** mode (save states stay on).
-Games RetroAchievements doesn't recognise simply give no popups. An achievement you unlock while offline (or while the server
+Zipped ROMs and `.chd` discs are recognised too. Games RetroAchievements doesn't recognise simply give no popups. An achievement you unlock while offline (or while the server
 doesn't answer) is kept in `~/.local/state/richy/ra-pending.json` and sent the next time you play and sign in. Loading a save state
 restarts the trophy tracking, so the jump in memory can't unlock one. **PCSX2, PPSSPP and Dolphin** have their own
 RetroAchievements settings: sign in inside each emulator (RichyOS doesn't set that up; check your version supports it).
@@ -206,13 +211,13 @@ and for the builder `RICHY_BUILD_DIR`, `RICHY_RELENG_DIR`.
 
 ## Packages that are not in the official repos
 
-AUR: `pcsx2`, `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
+AUR: `pcsx2` (and its `rapidyaml`), `python-pysdl2`, `proton-ge-custom-bin`, `kdotool`, `vita3k-bin`, `whitesur-*`, `apple_cursor`, `ttf-orbitron`,
 `ttf-exo-2`, `game-devices-udev`, `simpmusic-bin`, `paru-bin`; `melonds` (or `melonds-git`) for Nintendo DS; the official `extra` repo only has the `libretro-melonds` core, which this build does not use.
 Built from this repo: `richy-shell`, `richy-desktop`, `richy-hardware`, `richy-apps`, `richy-metadata`, `richy-plymouth`, `richy-rcheevos` (vendored RetroAchievements `rcheevos`, MIT, in `third_party/`).
 
 ## Tested here
 
-`./venv/bin/python -m pytest` (652 tests): system detection, library scanning, ROM and Windows launchers (command
+`./venv/bin/python -m pytest` (672 tests): system detection, library scanning, ROM and Windows launchers (command
 construction), cover art on ROM tiles against made-up scraper databases (missing, damaged, locked, pointing at missing files), the
 Recent row (history file handling), the scraper's config, the fetch-then-download commands end to end, its window's actions (offscreen), artwork file names and installed command (with the network library
 replaced by a stand-in), the boot splash helper on made-up `mkinitcpio.conf` files (including comments, several lines, symlinks,

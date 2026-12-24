@@ -193,11 +193,12 @@ class FetchWorker(QThread):
     game_fetched = Signal(str, object)  # rom_path, GameMetadata
     finished = Signal(dict)  # path -> GameMetadata
     
-    def __init__(self, roms: List[ROMInfo], config: Dict, provider_filter: str = ""):
+    def __init__(self, roms: List[ROMInfo], config: Dict, provider_filter: str = "", refresh: bool = False):
         super().__init__()
         self.roms = roms
         self.config = config
         self.provider_filter = provider_filter
+        self.refresh = refresh        # look online even for saved games, and get the new pictures too
     
     def run(self):
         results = {}
@@ -206,8 +207,10 @@ class FetchWorker(QThread):
             asyncio.set_event_loop(loop)
             manager = MetadataManager(self.config)
             results = loop.run_until_complete(
-                manager.fetch_all_metadata(self.roms)
+                manager.fetch_all_metadata(self.roms, self.provider_filter, force=self.refresh)
             )
+            if self.refresh:
+                loop.run_until_complete(manager.download_artwork(list(results.items())))
         except Exception:
             logging.exception("Fetching metadata failed")       # the window must still be told the search is over
         finally:
@@ -235,6 +238,43 @@ class ArtworkDownloadWorker(QThread):
         finally:
             loop.close()
             self.finished.emit()
+
+
+class PictureWorker(QThread):
+    """Gets the one picture the user chose; `ready` carries this worker, with the file in .path ("" if it failed)."""
+    ready = Signal(object)
+    _running = set()                  # keeps a worker alive until it is done, even if its dialog was closed meanwhile
+    
+    def __init__(self, metadata: GameMetadata, kind: str, art: Dict, rom_path: str = ""):
+        super().__init__()
+        self.metadata, self.kind, self.art, self.rom_path = metadata, kind, art, rom_path
+        self.path = ""
+        self.finished.connect(self._forget)
+    
+    def begin(self, on_ready):
+        self.ready.connect(on_ready)
+        self._running.add(self)
+        self.start()
+    
+    def _forget(self):
+        self._running.discard(self)
+    
+    def run(self):
+        try:
+            self.path = asyncio.run(ArtworkDownloader().download_picture(self.metadata, self.art, self.kind))
+        except Exception:
+            logging.exception("Downloading a picture failed")
+        self.ready.emit(self)
+
+
+def use_picture(metadata: GameMetadata, kind: str, url: str, path: str):
+    """Make a downloaded picture the game's cover or background."""
+    if kind == "cover":
+        metadata.cover_url, metadata.local_cover = url, path
+    elif kind == "background":
+        metadata.local_background = path
+        if not any(a.get("url") == url or a.get("local_path") == path for a in metadata.alternative_backgrounds):
+            metadata.alternative_backgrounds.insert(0, {"url": url, "source": "Manual", "local_path": path})
 
 
 # ============================================================
@@ -344,7 +384,7 @@ class ArtworkPickerDialog(QDialog):
         super().__init__(parent)
         self.metadata = metadata
         self.artwork_type = artwork_type  # "cover", "background", "logo"
-        self.selected_url = None
+        self.selected = None               # the chosen entry: {"url", "source", maybe "local_path"}
         self.setWindowTitle(f"Select {artwork_type.capitalize()}")
         self.resize(800, 600)
         self._setup_ui()
@@ -424,11 +464,11 @@ class ArtworkPickerDialog(QDialog):
         self._populate_artwork()
     
     def _on_artwork_selected(self, artwork: Dict):
-        self.selected_url = artwork.get("url") or artwork.get("local_path")
+        self.selected = artwork
         self.select_btn.setEnabled(True)
     
-    def get_selected_url(self) -> Optional[str]:
-        return self.selected_url
+    def get_selected(self) -> Optional[Dict]:
+        return self.selected
 
 
 class ArtworkCard(QFrame):
@@ -493,6 +533,7 @@ class MetadataEditorDialog(QDialog):
     def __init__(self, metadata: GameMetadata, parent=None):
         super().__init__(parent)
         self.metadata = metadata
+        self._new_pictures = {}            # kind -> (url, file), applied by Save
         self.setWindowTitle(f"Edit Metadata: {metadata.name}")
         self.resize(700, 800)
         self._setup_ui()
@@ -623,10 +664,10 @@ class MetadataEditorDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
         
-        save_btn = QPushButton("Save")
-        save_btn.setObjectName("primary")
-        save_btn.clicked.connect(self._save)
-        btn_layout.addWidget(save_btn)
+        self.save_btn = QPushButton("Save")
+        self.save_btn.setObjectName("primary")
+        self.save_btn.clicked.connect(self._save)
+        btn_layout.addWidget(self.save_btn)
         
         cancel_btn = QPushButton("Cancel")
         cancel_btn.clicked.connect(self.reject)
@@ -652,20 +693,32 @@ class MetadataEditorDialog(QDialog):
     def _pick_artwork(self, art_type: str):
         dialog = ArtworkPickerDialog(self.metadata, art_type, self)
         if dialog.exec() == QDialog.Accepted:
-            url = dialog.get_selected_url()
-            if url:
-                if art_type == "cover":
-                    self.metadata.cover_url = url
-                    self.metadata.local_cover = url if os.path.exists(url) else ""
-                    self._load_previews()
-                elif art_type == "background":
-                    self.metadata.alternative_backgrounds.insert(0, {"url": url, "source": "Manual"})
-                    self.metadata.local_background = url if os.path.exists(url) else ""
-                    self._load_previews()
+            art = dialog.get_selected()
+            if art:
+                self._get_picture(art_type, art)
     
     def _download_cover(self):
-        # Would download in background
-        pass
+        url = self.cover_url_edit.text().strip()
+        if url:
+            self._get_picture("cover", {"url": url, "source": "Manual"})
+    
+    def _get_picture(self, kind: str, art: Dict):
+        self.save_btn.setEnabled(False)
+        self._preview_of(kind).setText("Downloading...")
+        PictureWorker(self.metadata, kind, art).begin(self._on_picture_ready)
+    
+    def _on_picture_ready(self, worker):
+        self.save_btn.setEnabled(True)
+        preview = self._preview_of(worker.kind)
+        pixmap = QPixmap(worker.path) if worker.path else QPixmap()
+        if pixmap.isNull():
+            preview.setText("No picture there")
+            return
+        self._new_pictures[worker.kind] = (worker.art.get("url") or worker.path, worker.path)
+        preview.setPixmap(pixmap.scaled(preview.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    
+    def _preview_of(self, kind: str) -> QLabel:
+        return self.cover_preview if kind == "cover" else self.bg_preview
     
     def _add_screenshot(self):
         url, ok = QFileDialog.getOpenFileName(self, "Add Screenshot URL", "", "Images (*.png *.jpg *.jpeg)")
@@ -688,6 +741,8 @@ class MetadataEditorDialog(QDialog):
         self.metadata.genres = [g.strip() for g in self.genres_edit.text().split(",") if g.strip()]
         self.metadata.platforms = [p.strip() for p in self.platforms_edit.text().split(",") if p.strip()]
         self.metadata.rating = self.rating_spin.value()
+        for kind, (url, path) in self._new_pictures.items():
+            use_picture(self.metadata, kind, url, path)
         self.metadata.updated_at = datetime.now().isoformat()
         
         # Save to cache
@@ -1071,8 +1126,34 @@ class MainWindow(QMainWindow):
         self.covers_list.clear()
         self.bg_list.clear()
     
+    def _provider(self) -> str:
+        """The chosen provider by the name the scraper uses, "" for all of them."""
+        return "" if self.provider_filter.currentIndex() == 0 else self.provider_filter.currentText().lower()
+    
+    def _provider_is_set_up(self) -> bool:
+        if not self._provider() or self.metadata_manager.has_provider(self._provider()):
+            return True
+        self.statusBar().showMessage(f"{self.provider_filter.currentText()} has no key in richy-metadata.json yet")
+        return False
+    
+    def _use_artwork(self, rom_path: str, kind: str, art: Dict):
+        self.statusBar().showMessage("Getting the picture...")
+        PictureWorker(self.current_metadata[rom_path], kind, art, rom_path).begin(self._on_picture_ready)
+    
+    def _on_picture_ready(self, worker):
+        if not worker.path or QPixmap(worker.path).isNull():
+            self.statusBar().showMessage("Could not get that picture; the old one was kept")
+            return
+        meta = self.current_metadata.get(worker.rom_path, worker.metadata)
+        use_picture(meta, worker.kind, worker.art.get("url") or worker.path, worker.path)
+        self.metadata_manager.cache.update(worker.rom_path, meta)       # where the dock reads it
+        self.statusBar().showMessage("Picture saved")
+        current = self.rom_list.currentItem()
+        if current and current.data(Qt.UserRole) == worker.rom_path:
+            self._display_metadata(meta)
+    
     def _fetch_metadata(self):
-        if not self.roms:
+        if not self.roms or not self._provider_is_set_up():
             return
         
         self.fetch_btn.setEnabled(False)
@@ -1080,11 +1161,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.setRange(0, 0)
         self.statusBar().showMessage("Fetching metadata...")
         
-        provider = self.provider_filter.currentText()
-        if provider == "Auto (All)":
-            provider = ""
-        
-        self.fetch_worker = FetchWorker(self.roms, self.config, provider)
+        self.fetch_worker = FetchWorker(self.roms, self.config, self._provider())
         self.fetch_worker.finished.connect(self._on_fetch_finished)
         self.fetch_worker.start()
     
@@ -1147,16 +1224,7 @@ class MainWindow(QMainWindow):
         if rom_path not in self.current_metadata:
             return
         
-        meta = self.current_metadata[rom_path]
-        
-        # Show cover picker
-        dialog = ArtworkPickerDialog(meta, "cover", self)
-        if dialog.exec() == QDialog.Accepted:
-            url = dialog.get_selected_url()
-            if url:
-                meta.cover_url = url
-                meta.local_cover = url if os.path.exists(url) else ""
-                self._display_metadata(meta)
+        self._pick_artwork("cover")
     
     def _add_cover_url(self):
         current = self.rom_list.currentItem()
@@ -1170,7 +1238,8 @@ class MainWindow(QMainWindow):
         meta = self.current_metadata[rom_path]
         url, ok = QFileDialog.getOpenFileName(self, "Add Cover URL", "", "Images (*.png *.jpg *.jpeg)")
         if ok and url:
-            meta.alternative_covers.insert(0, {"url": url, "source": "Manual"})
+            meta.alternative_covers.insert(0, {"url": url, "source": "Manual", "local_path": url})
+            self.metadata_manager.cache.update(rom_path, meta)
             self._update_artwork_lists(meta)
     
     def _pick_artwork(self, art_type: str):
@@ -1184,16 +1253,9 @@ class MainWindow(QMainWindow):
         
         dialog = ArtworkPickerDialog(self.current_metadata[rom_path], art_type, self)
         if dialog.exec() == QDialog.Accepted:
-            url = dialog.get_selected_url()
-            if url:
-                meta = self.current_metadata[rom_path]
-                if art_type == "cover":
-                    meta.cover_url = url
-                    meta.local_cover = url if os.path.exists(url) else ""
-                elif art_type == "background":
-                    meta.alternative_backgrounds.insert(0, {"url": url, "source": "Manual"})
-                    meta.local_background = url if os.path.exists(url) else ""
-                self._display_metadata(meta)
+            art = dialog.get_selected()
+            if art:
+                self._use_artwork(rom_path, art_type, art)
     
     def _refresh_metadata(self):
         current = self.rom_list.currentItem()
@@ -1202,17 +1264,28 @@ class MainWindow(QMainWindow):
         
         rom_path = current.data(Qt.UserRole)
         rom = next((r for r in self.roms if r.path == rom_path), None)
-        if not rom:
+        if not rom or not self._provider_is_set_up():
             return
         
-        # Re-fetch for this single ROM
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        manager = MetadataManager(self.config)
-        meta = loop.run_until_complete(manager.fetch_metadata(rom))
-        if meta:
-            self.current_metadata[rom_path] = meta
-            self._display_metadata(meta)
+        self.refresh_btn.setEnabled(False)
+        self.metadata_before_refresh = self.metadata_manager.get_cached(rom_path)
+        self.statusBar().showMessage("Looking the game up again...")
+        self.refresh_worker = FetchWorker([rom], self.config, self._provider(), refresh=True)
+        self.refresh_worker.finished.connect(self._on_refreshed)
+        self.refresh_worker.start()
+    
+    def _on_refreshed(self, results: Dict[str, GameMetadata]):
+        self.refresh_btn.setEnabled(True)
+        rom_path = self.refresh_worker.roms[0].path
+        old, new = self.metadata_before_refresh, results.get(rom_path)
+        if new is None or (old and old.fetched_at == new.fetched_at):       # the scraper hands the saved details back
+            self.statusBar().showMessage("Nothing found online; the saved details were kept")
+            return
+        self.current_metadata[rom_path] = new
+        self.statusBar().showMessage(f"Refreshed from {new.source}")
+        current = self.rom_list.currentItem()
+        if current and current.data(Qt.UserRole) == rom_path:
+            self._display_metadata(new)
 
 
 def parse_args(argv=None):

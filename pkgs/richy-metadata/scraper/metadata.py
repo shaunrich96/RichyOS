@@ -570,6 +570,10 @@ class MobyGamesProvider(MetadataProvider):
     
     BASE_URL = "https://api.mobygames.com/v1"
     
+    # The service filters by platform id, not by name
+    PLATFORM_IDS = {"nes": 22, "snes": 15, "genesis": 16, "n64": 9, "ps1": 6, "ps2": 7, "psp": 46, "vita": 105,
+                    "gb": 10, "gbc": 11, "gba": 12, "nds": 44, "wii": 82, "gamecube": 14, "xbox": 13}
+    
     def __init__(self, config: Dict = None):
         super().__init__(config)
         self.api_key = config.get("mobygames_key", "") if config else ""
@@ -584,10 +588,9 @@ class MobyGamesProvider(MetadataProvider):
         await self._rate_limit()
         
         params = {"api_key": self.api_key, "title": query, "limit": 20}
-        if system:
-            platform_map = {"nes": "nes", "snes": "snes", "genesis": "genesis", "n64": "n64"}
-            if system.lower() in platform_map:
-                params["platform"] = platform_map[system.lower()]
+        platform = self.PLATFORM_IDS.get(system.lower()) if system else None
+        if platform:
+            params["platform"] = platform
         
         url = f"{self.BASE_URL}/games"
         
@@ -684,7 +687,9 @@ class MetadataCache:
                                      (rom_path, row["rom_path"]))
             if row and row["metadata_json"]:
                 try:
-                    return GameMetadata.from_dict(json.loads(row["metadata_json"]))
+                    meta = GameMetadata.from_dict(json.loads(row["metadata_json"]))
+                    meta.matched_rom_path = rom_path       # the saved one is the old place, for a moved or copied file
+                    return meta
                 except Exception:
                     pass
         return None
@@ -755,12 +760,17 @@ class MetadataManager:
             if cfg.get("enabled", False):
                 self.providers.append(cls({**cfg, **{f"{name}_{k}": v for k, v in cfg.items()}}))
 
-    async def fetch_metadata(self, rom: ROMInfo, preferred_provider: str = "") -> Optional[GameMetadata]:
-        """Fetch metadata for a ROM, trying multiple providers."""
+    def has_provider(self, name: str) -> bool:
+        return any(p.get_name() == name.lower() for p in self.providers)
+
+    async def fetch_metadata(self, rom: ROMInfo, preferred_provider: str = "", force: bool = False) -> Optional[GameMetadata]:
+        """Fetch metadata for a ROM, trying multiple providers, or only the preferred one when it is named.
         
-        # Check cache first
+        Saved details are returned without going online, unless force is set or they came from another provider than the
+        one asked for.  They are also what you get back when nothing better is found."""
+        preferred_provider = preferred_provider.lower()
         cached = self.cache.get(rom.path, rom.md5)
-        if cached:
+        if cached and not force and preferred_provider in ("", cached.source):
             return cached
         
         # Try providers in order
@@ -778,6 +788,10 @@ class MetadataManager:
                             best_match.matched_by = provider.get_name()
                             best_match.confidence = confidence
                             best_match.matched_rom_path = rom.path
+                            if cached:                 # keep the pictures on show until new ones are downloaded
+                                best_match.local_cover = cached.local_cover
+                                best_match.local_background = cached.local_background
+                                best_match.local_logo = cached.local_logo
                             
                             # Cache result
                             self.cache.set(rom.path, rom.md5, best_match)
@@ -786,15 +800,16 @@ class MetadataManager:
                 logging.error(f"Provider {provider.get_name()} failed: {e}")
                 continue
         
-        return None
+        return cached
     
-    async def fetch_all_metadata(self, roms: List[ROMInfo]) -> Dict[str, GameMetadata]:
+    async def fetch_all_metadata(self, roms: List[ROMInfo], preferred_provider: str = "",
+                                 force: bool = False) -> Dict[str, GameMetadata]:
         """Fetch metadata for multiple ROMs concurrently."""
         semaphore = asyncio.Semaphore(3)  # Limit concurrent requests
         
         async def fetch_one(rom):
             async with semaphore:
-                return rom.path, await self.fetch_metadata(rom)
+                return rom.path, await self.fetch_metadata(rom, preferred_provider, force)
         
         tasks = [fetch_one(rom) for rom in roms]
         results = await asyncio.gather(*tasks)
@@ -829,22 +844,23 @@ class MetadataManager:
 class ROMScanner:
     """Scans ROM directories and extracts info."""
     
+    # What the dock accepts in each system's folder (richy-shell's systems.py)
     SYSTEM_EXTS = {
-        "nes": [".nes"],
-        "snes": [".sfc", ".smc"],
-        "genesis": [".gen", ".md", ".bin"],
-        "n64": [".n64", ".v64", ".z64"],
-        "ps1": [".bin", ".cue", ".iso", ".pbp"],
-        "ps2": [".iso", ".bin", ".cue"],
-        "psp": [".iso", ".cso"],
-        "vita": [".vpk"],
-        "gb": [".gb"],
-        "gbc": [".gbc"],
-        "gba": [".gba"],
-        "nds": [".nds"],
-        "wii": [".wbfs", ".wbf1", ".iso"],
-        "gamecube": [".iso", ".gcm", ".ciso"],
-        "xbox": [".iso", ".xbe"],
+        "nes": [".nes", ".fds", ".unf", ".unif", ".zip"],
+        "snes": [".sfc", ".smc", ".swc", ".fig", ".zip"],
+        "genesis": [".gen", ".md", ".smd", ".bin", ".zip"],
+        "n64": [".n64", ".v64", ".z64", ".zip"],
+        "ps1": [".bin", ".cue", ".iso", ".pbp", ".chd", ".ccd", ".m3u", ".zip"],
+        "ps2": [".iso", ".bin", ".cue", ".chd", ".zip"],
+        "psp": [".iso", ".cso", ".pbp", ".chd", ".zip"],
+        "vita": [".vpk", ".psvita", ".zip"],
+        "gb": [".gb", ".zip"],
+        "gbc": [".gbc", ".zip"],
+        "gba": [".gba", ".zip"],
+        "nds": [".nds", ".zip"],
+        "wii": [".wbfs", ".wbf1", ".iso", ".wad", ".rvz", ".wia", ".gcz", ".ciso", ".zip"],
+        "gamecube": [".iso", ".gcm", ".ciso", ".gcz", ".rvz", ".wia", ".tgc", ".zip"],
+        "xbox": [".iso", ".xiso", ".xbe", ".zip"],
     }
     
     def __init__(self, roms_dir: str = "~/Games/ROMs"):
@@ -1012,13 +1028,23 @@ class ArtworkDownloader:
         # Download screenshots
         for i, url in enumerate(metadata.screenshot_urls):
             local = await self._download(url, "screenshots", key, f"shot_{i}")
-            if local:
+            if local and local not in metadata.local_screenshots:
                 metadata.local_screenshots.append(local)
         
         return metadata
     
+    async def download_picture(self, metadata: GameMetadata, art: Dict, kind: str) -> str:
+        """The file of one picture the user chose (kind: cover, background or logo), or "" if it can't be downloaded."""
+        saved = art.get("local_path", "")
+        if saved and os.path.isfile(saved):
+            return saved
+        key = f"{metadata.source}-{metadata.source_id}"
+        return await self._download(art.get("url", ""), kind + "s", key, f"{kind}_picked") or ""
+    
     async def _download(self, url: str, subdir: str, game_id: str, name: str) -> Optional[str]:
-        """Download single image with retry."""
+        """Download single image with retry.  A picture chosen from this computer is used where it is."""
+        if os.path.isabs(url) and Path(url).suffix.lower() in _IMAGE_EXTS and os.path.isfile(url):
+            return url
         for attempt in range(3):
             try:
                 from urllib.parse import urlsplit
@@ -1071,10 +1097,12 @@ async def main():
     parser.add_argument("command", choices=["scan", "fetch", "download"])
     parser.add_argument("--roms-dir", default="~/Games/ROMs", help="ROMs directory")
     parser.add_argument("--system", help="Filter by system")
-    parser.add_argument("--provider", help="Specific provider to use")
-    parser.add_argument("--rom", help="Specific ROM path")
+    parser.add_argument("--provider", help="Only use this provider (igdb, thegamesdb, steamgriddb, mobygames); for fetch")
+    parser.add_argument("--rom", help="Only this ROM file; for fetch and download")
     parser.add_argument("--config", default="~/.config/richy-metadata.json", help="Config file")
     args = parser.parse_args()
+    
+    only_rom = Path(args.rom).expanduser().resolve() if args.rom else None
     
     # Load config
     config_path = Path(args.config).expanduser()
@@ -1097,9 +1125,15 @@ async def main():
         roms = scanner.scan()
         if args.system:
             roms = [r for r in roms if r.system == args.system]
+        if args.rom:
+            roms = [r for r in roms if Path(r.path).resolve() == only_rom]
+            if not roms:
+                sys.exit(f"richy-metadata: {args.rom} is not a game in {args.roms_dir}")
         
         manager = MetadataManager(config)
-        results = await manager.fetch_all_metadata(roms)
+        if args.provider and not manager.has_provider(args.provider):
+            sys.exit(f"richy-metadata: the provider {args.provider} is not set up in {args.config}")
+        results = await manager.fetch_all_metadata(roms, args.provider or "")
         
         print(f"Fetched metadata for {len(results)} games")
         for path, meta in list(results.items())[:10]:
@@ -1108,6 +1142,8 @@ async def main():
     elif args.command == "download":
         manager = MetadataManager(config)
         cached = manager.get_all_cached()
+        if args.rom:
+            cached = [(p, m) for p, m in cached if Path(p).resolve() == only_rom]
         done = await manager.download_artwork(cached)
         print(f"Downloaded artwork for {done} of {len(cached)} games")
 
