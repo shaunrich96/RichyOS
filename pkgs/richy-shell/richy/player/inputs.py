@@ -24,6 +24,7 @@ _PAD = {
     sdl2.SDL_CONTROLLER_BUTTON_LEFTSTICK: L.PAD_L3, sdl2.SDL_CONTROLLER_BUTTON_RIGHTSTICK: L.PAD_R3,
 }
 _DEAD, _STICK_DPAD = 4000, 16000
+PORTS = 8                                # libretro's usual limit of players
 
 
 def pad_hotkey(button: int, back_held: bool):
@@ -38,8 +39,9 @@ def pad_hotkey(button: int, back_held: bool):
 
 class Inputs:
     def __init__(self):
-        self.pad = [False] * 16
-        self.analog = [0, 0, 0, 0]       # left x/y, right x/y
+        self.pads = [[False] * 16 for _ in range(PORTS)]
+        self.axes = [[0, 0, 0, 0] for _ in range(PORTS)]      # left x/y, right x/y, per player
+        self.pad, self.analog = self.pads[0], self.axes[0]
         self.override = {}               # used by tests / hotkeys
         self.controllers = {}
 
@@ -67,10 +69,14 @@ class Inputs:
         return bool(c and sdl2.SDL_GameControllerGetButton(c, sdl2.SDL_CONTROLLER_BUTTON_BACK))
 
     def poll(self):
+        """Read every device.  The keyboard and the first controller are player 1 (port 0); the second controller is
+        player 2 (port 1), and so on, in the order they were plugged in."""
         keys = sdl2.SDL_GetKeyboardState(None)
-        pad = [any(keys[s] for s in _KEYS.get(i, ())) for i in range(16)]
-        ax = [0, 0, 0, 0]
-        for c in self.controllers.values():
+        pads = [[False] * 16 for _ in range(PORTS)]
+        axes = [[0, 0, 0, 0] for _ in range(PORTS)]
+        pads[0] = [any(keys[s] for s in _KEYS.get(i, ())) for i in range(16)]
+        for slot, c in enumerate(list(self.controllers.values())[:PORTS]):
+            pad, ax = pads[slot], axes[slot]
             for button, rid in _PAD.items():
                 if sdl2.SDL_GameControllerGetButton(c, button):
                     pad[rid] = True
@@ -86,17 +92,20 @@ class Inputs:
             pad[L.PAD_RIGHT] |= ax[0] > _STICK_DPAD
             pad[L.PAD_UP] |= ax[1] < -_STICK_DPAD
             pad[L.PAD_DOWN] |= ax[1] > _STICK_DPAD
-        if not any(ax):        # keyboard drives the left stick too (N64 and friends)
-            ax[0] = 32767 * (pad[L.PAD_RIGHT] - pad[L.PAD_LEFT])
-            ax[1] = 32767 * (pad[L.PAD_DOWN] - pad[L.PAD_UP])
-        self.pad, self.analog = pad, ax
+        for pad, ax in zip(pads, axes):
+            if not any(ax) and pad is pads[0]:      # the keyboard drives the left stick too (N64 and friends)
+                ax[0] = 32767 * (pad[L.PAD_RIGHT] - pad[L.PAD_LEFT])
+                ax[1] = 32767 * (pad[L.PAD_DOWN] - pad[L.PAD_UP])
+        self.pads, self.axes = pads, axes
+        self.pad, self.analog = pads[0], axes[0]
 
     def state(self, port: int, device: int, index: int, ident: int) -> int:
-        if port != 0:
+        if not 0 <= port < PORTS:
             return 0
         device &= 0xFF
         if device == L.DEVICE_JOYPAD and 0 <= ident < 16:
-            return int(self.override.get(ident, self.pad[ident]))
+            pressed = self.pads[port][ident]
+            return int(self.override.get(ident, pressed) if port == 0 else pressed)
         if device == L.DEVICE_ANALOG and ident in (0, 1) and index in (0, 1):
-            return self.analog[index * 2 + ident]
+            return self.axes[port][index * 2 + ident]
         return 0

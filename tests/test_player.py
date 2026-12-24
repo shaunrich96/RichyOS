@@ -257,3 +257,61 @@ def test_loading_a_save_state_tells_the_achievements_to_reset(tmp_path, fakecore
         assert h.calls == ["attach", "reset"]
     finally:
         hook.close()
+
+
+# ---- more than one player: controller N is port N --------------------------------------------------------------
+
+@pytest.fixture
+def two_pads(monkeypatch):
+    """Two fake controllers ('c1', 'c2') whose pressed buttons and stick positions the test sets."""
+    import collections
+    import sdl2
+    from richy.player import inputs as inp
+    held, sticks = set(), {}
+    monkeypatch.setattr(sdl2, "SDL_GetKeyboardState", lambda _n: collections.defaultdict(int))
+    monkeypatch.setattr(sdl2, "SDL_GameControllerGetButton", lambda c, b: 1 if (c, b) in held else 0)
+    monkeypatch.setattr(sdl2, "SDL_GameControllerGetAxis", lambda c, a: sticks.get((c, a), 0))
+    i = inp.Inputs()
+    i.controllers = {7: "c1", 9: "c2"}
+    return i, held, sticks, sdl2
+
+
+def test_the_second_controller_is_player_two_and_the_first_stays_player_one(two_pads):
+    from richy.player import libretro as L
+    i, held, sticks, sdl2 = two_pads
+    held.add(("c1", sdl2.SDL_CONTROLLER_BUTTON_A))                    # bottom face button = RetroPad B
+    held.add(("c2", sdl2.SDL_CONTROLLER_BUTTON_START))
+    i.poll()
+    assert i.state(0, L.DEVICE_JOYPAD, 0, L.PAD_B) == 1 and i.state(1, L.DEVICE_JOYPAD, 0, L.PAD_B) == 0
+    assert i.state(1, L.DEVICE_JOYPAD, 0, L.PAD_START) == 1 and i.state(0, L.DEVICE_JOYPAD, 0, L.PAD_START) == 0
+
+
+def test_each_player_has_their_own_stick(two_pads):
+    from richy.player import libretro as L
+    i, held, sticks, sdl2 = two_pads
+    sticks[("c2", sdl2.SDL_CONTROLLER_AXIS_LEFTX)] = 20000
+    i.poll()
+    assert i.state(1, L.DEVICE_ANALOG, 0, 0) == 20000 and i.state(0, L.DEVICE_ANALOG, 0, 0) == 0
+    assert i.state(1, L.DEVICE_JOYPAD, 0, L.PAD_RIGHT) == 1 and i.state(0, L.DEVICE_JOYPAD, 0, L.PAD_RIGHT) == 0
+
+
+def test_one_controller_still_plays_alone_and_a_port_with_nobody_reads_nothing(two_pads):
+    from richy.player import libretro as L
+    i, held, sticks, sdl2 = two_pads
+    i.controllers = {7: "c1"}
+    held.add(("c1", sdl2.SDL_CONTROLLER_BUTTON_A))
+    i.poll()
+    assert i.state(0, L.DEVICE_JOYPAD, 0, L.PAD_B) == 1
+    assert [i.state(p, L.DEVICE_JOYPAD, 0, L.PAD_B) for p in (1, 2, 7, 8, 99, -1)] == [0] * 6
+
+
+def test_the_keyboard_is_player_one_only(two_pads, monkeypatch):
+    import collections
+    from richy.player import libretro as L
+    i, held, sticks, sdl2 = two_pads
+    down = collections.defaultdict(int)
+    down[sdl2.SDL_SCANCODE_RIGHT] = 1
+    monkeypatch.setattr(sdl2, "SDL_GetKeyboardState", lambda _n: down)
+    i.poll()
+    assert i.state(0, L.DEVICE_JOYPAD, 0, L.PAD_RIGHT) == 1 and i.state(1, L.DEVICE_JOYPAD, 0, L.PAD_RIGHT) == 0
+    assert i.state(0, L.DEVICE_ANALOG, 0, 0) == 32767 and i.state(1, L.DEVICE_ANALOG, 0, 0) == 0
