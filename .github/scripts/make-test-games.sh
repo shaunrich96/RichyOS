@@ -6,7 +6,8 @@ out="$(realpath -m "${1:?usage: make-test-games.sh OUT.iso}")"
 work="$(mktemp -d)"
 roms="$work/disc/ROMs"
 mkdir -p "$roms"/{nes,snes,gb,gbc,gba,genesis,n64,psp,gamecube,ps1,ps2,xbox,nds} "$work/disc/windows"
-get() { curl -fsSL --retry 3 -o "$2" "https://github.com/$1"; }
+fetch="curl -fsSL --retry 8 --retry-all-errors --retry-max-time 300"
+get() { $fetch -o "$2" "https://github.com/$1"; }
 
 get pinobatch/240p-test-mini/releases/download/v0.23/240pee.nes "$roms/nes/240p Test.nes"
 get pinobatch/240p-test-mini/releases/download/v0.23/gb240p.gb "$roms/gb/240p Test GB.gb"
@@ -15,8 +16,8 @@ get pinobatch/240p-test-mini/releases/download/v0.23/240pee_mb.gba "$roms/gba/24
 get donth77/snes-homebrew/releases/download/v1.0.0/hello-world-region.sfc "$roms/snes/Hello World.sfc"
 # standard boot code only: the N64 core can't run homebrew that brings its own (most of what libdragon makes today)
 n64=https://raw.githubusercontent.com/PeterLemon/N64/master/HelloWorld/32BPP
-curl -fsSL --retry 3 -o "$roms/n64/Hello RDP.z64" "$n64/HelloWorldRDP320x240/HelloWorldRDP32BPP320X240.N64"
-curl -fsSL --retry 3 -o "$roms/n64/Hello CPU.z64" "$n64/HelloWorldCPU320x240/HelloWorldCPU32BPP320X240.N64"
+$fetch -o "$roms/n64/Hello RDP.z64" "$n64/HelloWorldRDP320x240/HelloWorldRDP32BPP320X240.N64"
+$fetch -o "$roms/n64/Hello CPU.z64" "$n64/HelloWorldCPU320x240/HelloWorldCPU32BPP320X240.N64"
 get stjanovitz/tilefinch/releases/download/v0.1.68/tilefinch-v0.1.68-psp.zip "$work/psp.zip"
 unzip -q "$work/psp.zip" -d "$work/psp"
 mkdir -p "$roms/psp/Tilefinch"

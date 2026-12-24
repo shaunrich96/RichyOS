@@ -95,16 +95,26 @@ jobs:
             [ -n "$rev" ] || { echo "::error::$p is not in the AUR"; exit 1; }
             revisions+="-$p-$rev"
           done
-          echo "key=aur$revisions-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "key=aur2$revisions-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
           echo "name=pkg-$(echo ${{ matrix.packages }} | tr ' ' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: cache
         with:
           path: build/repo
           key: ${{ steps.key.outputs.key }}
       - if: steps.cache.outputs.cache-hit != 'true'
+        id: build
         run: |
-          .github/scripts/as-builder.sh ./build.sh aur ${{ matrix.packages }}
+          if .github/scripts/as-builder.sh ./build.sh aur ${{ matrix.packages }}; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            .github/scripts/published-packages.sh ${{ matrix.packages }}
+          fi
+      - if: steps.build.outputs.built == 'true'      # never keep the stand-in for a failed build
+        uses: actions/cache/save@v4
+        with:
+          path: build/repo
+          key: ${{ steps.key.outputs.key }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.key.outputs.name }}

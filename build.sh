@@ -58,6 +58,18 @@ cmd_own() {
   done
 }
 
+make_aur() {  # make_aur <recipe dir>
+  ( cd "$1" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
+  # Some recipes ask a web service for the version. When it doesn't answer they carry on without a number, and pacman could
+  # not order such a package among the others: build it again with the version its maintainer wrote down.
+  if grep -qsE '^pkgver=[^0-9$]*$' "$1/PKGBUILD"; then
+    ( cd "$1" && PKGDEST="$build/repo" makepkg --packagelist ) | xargs -d '\n' rm -f --
+    git -C "$1" checkout -q -- PKGBUILD
+    echo 'unset -f pkgver' >> "$1/PKGBUILD"
+    ( cd "$1" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
+  fi
+}
+
 cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or only the ones named, in the list's order
   need_makepkg aur
   local want=" $* " name how
@@ -70,7 +82,7 @@ cmd_aur() {  # cmd_aur [name...] : every package in iso/aur-packages.txt, or onl
     if [ $# -gt 0 ] && [[ "$want" != *" $name "* ]]; then continue; fi
     [ -d "$build/aur/$name" ] || git clone "https://aur.archlinux.org/$name.git" "$build/aur/$name"
     import_keys "$build/aur/$name"
-    ( cd "$build/aur/$name" && PKGDEST="$build/repo" makepkg -sfc --noconfirm --needed )
+    make_aur "$build/aur/$name"
     if [ "$how" = install ]; then install_built "$build/aur/$name"; fi
   done 3< "$here/iso/aur-packages.txt"
   tidy_repo

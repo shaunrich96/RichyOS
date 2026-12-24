@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import stat
@@ -277,6 +278,49 @@ def test_an_aur_recipe_gets_the_signing_keys_it_names(arch_tools):
     r, log = arch_tools("aur")
     assert r.returncode == 0, r.stderr
     assert log == [f"gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys {key}", "makepkg signed"]
+
+
+def test_an_aur_package_never_ends_up_without_a_version_number(arch_tools, tmp_path):
+    (tmp_path / "src/iso/aur-packages.txt").write_text("emulator\n")
+    recipe = arch_tools.build / "aur/emulator"
+    recipe.mkdir(parents=True)
+    (recipe / "PKGBUILD").write_text("pkgver=r4066\npkgver() { echo r.; }\n")      # the lookup got no answer
+    (tmp_path / "bin/git").write_text('#!/usr/bin/env bash\nprintf "pkgver=r4066\\npkgver() { echo r.; }\\n" > "$2/PKGBUILD"\n')
+    (tmp_path / "bin/makepkg").write_text("""#!/usr/bin/env bash
+source ./PKGBUILD
+if [ "$1" = --packagelist ]; then echo "$PKGDEST/emulator-$pkgver-1.pkg.tar.zst"; exit; fi
+if declare -F pkgver >/dev/null; then pkgver="$(pkgver)"; sed -i "s/^pkgver=.*/pkgver=$pkgver/" PKGBUILD; fi
+touch "$PKGDEST/emulator-$pkgver-1.pkg.tar.zst"
+""")
+    r, _ = arch_tools("aur")
+    assert r.returncode == 0, r.stderr
+    assert [f.name for f in (arch_tools.build / "repo").glob("*.zst")] == ["emulator-r4066-1.pkg.tar.zst"]
+
+
+def test_the_published_package_stands_in_for_one_that_cannot_be_built(tmp_path):
+    online, tree = tmp_path / "online", tmp_path / "tree"
+    online.mkdir()
+    (tree / ".github/scripts").mkdir(parents=True)
+    script = shutil.copy(ROOT / ".github/scripts/published-packages.sh", tree / ".github/scripts")
+    for name, base in (("yaml", "yaml"), ("python-yaml", "yaml"), ("other", "other")):
+        package = online / f"{name}-1-1-any.pkg.tar.zst"
+        package.write_text(name)
+        desc = tmp_path / "db" / f"{name}-1-1" / "desc"
+        desc.parent.mkdir(parents=True)
+        desc.write_text(f"%FILENAME%\n{package.name}\n\n%NAME%\n{name}\n\n%BASE%\n{base}\n\n"
+                        f"%SHA256SUM%\n{hashlib.sha256(name.encode()).hexdigest()}\n\n")
+    subprocess.run(["tar", "-czf", str(online / "richy.db"), "-C", str(tmp_path / "db"), "."], check=True)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/bsdtar").write_text('#!/bin/sh\nexec tar "$@"\n')
+    (tmp_path / "bin/bsdtar").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "RICHY_REPO_URL": online.as_uri()}
+    (tree / "build/repo").mkdir(parents=True)
+    (tree / "build/repo/half-built.pkg.tar.zst").touch()
+    r = subprocess.run(["bash", script, "yaml"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(f.name for f in (tree / "build/repo").iterdir()) == ["python-yaml-1-1-any.pkg.tar.zst", "yaml-1-1-any.pkg.tar.zst"]
+    r = subprocess.run(["bash", script, "unknown"], capture_output=True, text=True, env=env)
+    assert r.returncode != 0 and "never been published" in r.stdout
 
 
 def test_debug_symbols_stay_out_of_the_package_repository(arch_tools):
