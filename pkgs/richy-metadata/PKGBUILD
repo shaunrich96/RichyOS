@@ -13,7 +13,7 @@ optdepends=('richy-shell: shows the saved covers on the ROM tiles in the dock')
 
 package() {
   local src="$startdir"
-  install -Dm644 "$src/src/metadata.py" "$pkgdir/usr/lib/richy-metadata/src/metadata.py"
+  install -Dm644 "$src/scraper/metadata.py" "$pkgdir/usr/lib/richy-metadata/src/metadata.py"
   install -Dm644 "$src/ui/__init__.py" "$pkgdir/usr/lib/richy-metadata/ui/__init__.py"
   install -Dm755 "$src/bin/richy-metadata" "$pkgdir/usr/bin/richy-metadata"
   install -Dm755 "$src/bin/richy-metadata-ui" "$pkgdir/usr/bin/richy-metadata-ui"

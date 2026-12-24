@@ -13,7 +13,7 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 PKG = ROOT / "pkgs/richy-metadata"
-SCRAPER, WINDOW = PKG / "src/metadata.py", PKG / "ui/__init__.py"
+SCRAPER, WINDOW = PKG / "scraper/metadata.py", PKG / "ui/__init__.py"
 
 
 class FakeResponse:
@@ -139,6 +139,7 @@ def test_the_ui_command_finds_the_window_where_the_package_installs_it():
 def test_window_module_imports_and_exposes_main(scraper, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6")
+    monkeypatch.syspath_prepend(str(SCRAPER.parent))        # installed, the window finds the scraper in ../src by itself
     spec = importlib.util.spec_from_file_location("richy_ui_under_test", WINDOW)
     mod = importlib.util.module_from_spec(spec)
     for name in ("metadata",):
@@ -190,3 +191,12 @@ def test_desktop_package_pulls_in_the_scraper():
                          capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert "richy-metadata" in out.stdout.split()
+
+
+def test_scraper_source_is_tracked_and_not_in_a_folder_makepkg_wipes():
+    # makepkg -c deletes $startdir/src after a build and .gitignore skips it, so the scraper must not live there
+    assert not (PKG / "src").exists() or not any((PKG / "src").iterdir())
+    if (ROOT / ".git").exists():
+        out = subprocess.run(["git", "ls-files", "--error-unmatch", "pkgs/richy-metadata/scraper/metadata.py",
+                              "pkgs/richy-metadata/ui/__init__.py"], cwd=ROOT, capture_output=True, text=True)
+        assert out.returncode == 0, out.stderr

@@ -1,0 +1,1081 @@
+#!/usr/bin/env python3
+"""
+richy-metadata — Game metadata scraper for RichyOS.
+Fetches artwork, descriptions, ratings from multiple sources.
+Supports IGDB, TheGamesDB, ScreenScraper, SteamGridDB, MobyGames.
+"""
+import os
+import sys
+import json
+import sqlite3
+import hashlib
+import asyncio
+import aiohttp
+import logging
+from pathlib import Path
+from typing import Dict, List, Optional, Any, Tuple
+from dataclasses import dataclass, asdict
+from datetime import datetime
+from difflib import SequenceMatcher
+from abc import ABC, abstractmethod
+
+# ============================================================
+# Data Models
+# ============================================================
+
+@dataclass
+class GameMetadata:
+    """Complete game metadata from any source."""
+    # Identification
+    source: str                    # "igdb", "thegamesdb", "screen_scraper", etc.
+    source_id: str                 # ID in the source database
+    name: str
+    alternative_names: List[str] = None
+    
+    # Core info
+    description: str = ""
+    release_date: str = ""
+    developers: List[str] = None
+    publishers: List[str] = None
+    genres: List[str] = None
+    platforms: List[str] = None
+    players: str = ""
+    rating: float = 0.0            # 0-100
+    rating_count: int = 0
+    
+    # Artwork URLs
+    cover_url: str = ""
+    cover_thumb_url: str = ""
+    background_url: str = ""
+    banner_url: str = ""
+    screenshot_urls: List[str] = None
+    logo_url: str = ""
+    icon_url: str = ""
+    
+    # Alternative artwork (for user selection)
+    alternative_covers: List[Dict] = None  # [{"url": "", "width": 0, "height": 0, "source": ""}]
+    alternative_backgrounds: List[Dict] = None
+    alternative_logos: List[Dict] = None
+    
+    # Local paths (after download)
+    local_cover: str = ""
+    local_background: str = ""
+    local_screenshots: List[str] = None
+    
+    # ROM matching
+    matched_rom_path: str = ""
+    matched_by: str = ""           # "filename", "hash", "manual"
+    confidence: float = 0.0        # 0-1
+    
+    # Timestamps
+    fetched_at: str = ""
+    updated_at: str = ""
+    
+    def __post_init__(self):
+        if self.alternative_names is None:
+            self.alternative_names = []
+        if self.developers is None:
+            self.developers = []
+        if self.publishers is None:
+            self.publishers = []
+        if self.genres is None:
+            self.genres = []
+        if self.platforms is None:
+            self.platforms = []
+        if self.screenshot_urls is None:
+            self.screenshot_urls = []
+        if self.alternative_covers is None:
+            self.alternative_covers = []
+        if self.alternative_backgrounds is None:
+            self.alternative_backgrounds = []
+        if self.alternative_logos is None:
+            self.alternative_logos = []
+        if self.local_screenshots is None:
+            self.local_screenshots = []
+        if not self.fetched_at:
+            self.fetched_at = datetime.now().isoformat()
+        if not self.updated_at:
+            self.updated_at = datetime.now().isoformat()
+
+    def to_dict(self) -> Dict:
+        return asdict(self)
+    
+    @classmethod
+    def from_dict(cls, data: Dict) -> 'GameMetadata':
+        return cls(**data)
+
+@dataclass
+class ROMInfo:
+    """Information about a ROM file."""
+    path: str
+    filename: str
+    extension: str
+    size: int
+    crc32: str = ""
+    md5: str = ""
+    sha1: str = ""
+    system: str = ""
+    name: str = ""  # Cleaned filename
+
+
+# ============================================================
+# Provider Base Class
+# ============================================================
+
+class MetadataProvider(ABC):
+    """Base class for metadata providers."""
+    
+    def __init__(self, config: Dict = None):
+        self.config = config or {}
+        self.session: Optional[aiohttp.ClientSession] = None
+        self.rate_limit = 0.1  # seconds between requests
+        self.last_request = 0
+        self.max_retries = 3
+        self.base_retry_delay = 1.0  # seconds
+    
+    async def __aenter__(self):
+        # Use a single session with connection pooling
+        connector = aiohttp.TCPConnector(limit=10, limit_per_host=5)
+        timeout = aiohttp.ClientTimeout(total=30)
+        self.session = aiohttp.ClientSession(connector=connector, timeout=timeout)
+        return self
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self.session:
+            await self.session.close()
+    
+    @abstractmethod
+    async def search(self, query: str, system: str = "") -> List[GameMetadata]:
+        """Search for games matching query."""
+        pass
+    
+    @abstractmethod
+    def get_name(self) -> str:
+        """Return provider name."""
+        pass
+    
+    async def _rate_limit(self):
+        now = asyncio.get_event_loop().time()
+        elapsed = now - self.last_request
+        if elapsed < self.rate_limit:
+            await asyncio.sleep(self.rate_limit - elapsed)
+        self.last_request = asyncio.get_event_loop().time()
+    
+    async def _request_with_retry(self, request_func, *args, **kwargs):
+        """Execute request with exponential backoff retry."""
+        last_exception = None
+        for attempt in range(self.max_retries):
+            try:
+                return await request_func(*args, **kwargs)
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                last_exception = e
+                if attempt < self.max_retries - 1:
+                    delay = self.base_retry_delay * (2 ** attempt)
+                    await asyncio.sleep(delay)
+                else:
+                    raise
+        raise last_exception
+    
+    def _normalize_name(self, name: str) -> str:
+        """Normalize game name for matching."""
+        import re
+        # Remove region tags, version numbers, etc.
+        name = re.sub(r'\([^)]*\)', '', name)  # Remove (USA), (Europe), etc.
+        name = re.sub(r'\[[^\]]*\]', '', name)  # Remove [v1.0], [!], etc.
+        name = re.sub(r'[^\w\s-]', '', name)    # Remove special chars
+        name = re.sub(r'\s+', ' ', name).strip().lower()
+        return name
+    
+    def _similarity(self, a: str, b: str) -> float:
+        """Calculate similarity between two strings."""
+        return SequenceMatcher(None, self._normalize_name(a), self._normalize_name(b)).ratio()
+    
+    def _match_rom_to_results(self, rom: ROMInfo, results: List[GameMetadata]) -> List[Tuple[GameMetadata, float]]:
+        """Match ROM to search results with confidence scores."""
+        matches = []
+        rom_name = rom.name or Path(rom.filename).stem
+        rom_clean = self._normalize_name(rom_name)
+        
+        for result in results:
+            best_score = 0.0
+            # Check main name
+            score = self._similarity(rom_clean, result.name)
+            best_score = max(best_score, score)
+            
+            # Check alternative names
+            for alt in result.alternative_names:
+                score = self._similarity(rom_clean, alt)
+                best_score = max(best_score, score)
+            
+            if best_score > 0.5:  # Minimum threshold
+                matches.append((result, best_score))
+        
+        matches.sort(key=lambda x: x[1], reverse=True)
+        return matches
+
+
+# ============================================================
+# IGDB Provider (requires Twitch OAuth)
+# ============================================================
+
+class IGDBProvider(MetadataProvider):
+    """IGDB.com metadata provider."""
+    
+    def __init__(self, config: Dict = None):
+        super().__init__(config)
+        self.client_id = config.get("igdb_client_id", "") if config else ""
+        self.client_secret = config.get("igdb_client_secret", "") if config else ""
+        self.access_token = ""
+        self.token_expires = 0
+        self._token_lock = asyncio.Lock()
+    
+    def get_name(self) -> str:
+        return "igdb"
+    
+    async def _get_token(self):
+        async with self._token_lock:
+            if self.access_token and asyncio.get_event_loop().time() < self.token_expires:
+                return
+            
+            if not self.client_id or not self.client_secret:
+                raise ValueError("IGDB credentials not configured")
+            
+            url = "https://id.twitch.tv/oauth2/token"
+            data = {
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "grant_type": "client_credentials"
+            }
+            
+            async with self.session.post(url, data=data) as resp:
+                data = await resp.json()
+                self.access_token = data["access_token"]
+                self.token_expires = asyncio.get_event_loop().time() + data["expires_in"] - 60
+    
+    async def search(self, query: str, system: str = "") -> List[GameMetadata]:
+        await self._get_token()
+        await self._rate_limit()
+        
+        # Build IGDB query
+        fields = "name,summary,first_release_date,genres.name,platforms.name,cover.url,screenshots.url,artworks.url,rating,rating_count,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,alternative_names.name"
+        
+        # Search by name
+        where = f'search "{query}";'
+        if system:
+            platform_map = {
+                "nes": 167, "snes": 168, "genesis": 169, "n64": 170,
+                "ps1": 130, "ps2": 131, "psp": 132, "vita": 176,
+                "gb": 147, "gbc": 148, "gba": 149, "nds": 150,
+                "wii": 171, "gamecube": 172, "ps3": 133, "xbox": 173
+            }
+            if system.lower() in platform_map:
+                where += f' platforms = ({platform_map[system.lower()]});'
+        
+        query_str = f"fields {fields}; where {where}; limit 20;"
+        
+        headers = {
+            "Client-ID": self.client_id,
+            "Authorization": f"Bearer {self.access_token}",
+            "Accept": "application/json"
+        }
+        
+        url = "https://api.igdb.com/v4/games"
+        
+        async def _do_request():
+            async with self.session.post(url, headers=headers, data=query_str) as resp:
+                if resp.status != 200:
+                    logging.error(f"IGDB search failed: {resp.status}")
+                    return []
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_request)
+        except Exception as e:
+            logging.error(f"IGDB request error: {e}")
+            return []
+        
+        results = []
+        for game in data:
+            meta = GameMetadata(
+                source="igdb",
+                source_id=str(game.get("id", "")),
+                name=game.get("name", ""),
+                alternative_names=[alt.get("name", "") for alt in game.get("alternative_names", [])],
+                description=game.get("summary", ""),
+                release_date=str(game.get("first_release_date", "")),
+                genres=[g.get("name", "") for g in game.get("genres", [])],
+                platforms=[p.get("name", "") for p in game.get("platforms", [])],
+                rating=game.get("rating", 0),
+                rating_count=game.get("rating_count", 0),
+            )
+            
+            # Developers/Publishers
+            for ic in game.get("involved_companies", []):
+                company = ic.get("company", {}).get("name", "")
+                if ic.get("developer"):
+                    meta.developers.append(company)
+                if ic.get("publisher"):
+                    meta.publishers.append(company)
+            
+            # Cover
+            cover = game.get("cover", {})
+            if cover:
+                url = cover.get("url", "")
+                if url:
+                    meta.cover_url = "https:" + url.replace("t_thumb", "t_cover_big")
+                    meta.cover_thumb_url = "https:" + url
+                    # Alternative covers
+                    meta.alternative_covers.append({
+                        "url": "https:" + url.replace("t_thumb", "t_cover_big"),
+                        "width": 1200, "height": 1600, "source": "igdb"
+                    })
+            
+            # Screenshots
+            for shot in game.get("screenshots", []):
+                url = shot.get("url", "")
+                if url:
+                    meta.screenshot_urls.append("https:" + url.replace("t_thumb", "t_1080p"))
+            
+            # Artworks (backgrounds/logos)
+            for art in game.get("artworks", []):
+                url = art.get("url", "")
+                if url:
+                    meta.alternative_backgrounds.append({
+                        "url": "https:" + url.replace("t_thumb", "t_1080p"),
+                        "source": "igdb"
+                    })
+            
+            meta.fetched_at = datetime.now().isoformat()
+            results.append(meta)
+        
+        return results
+
+
+# ============================================================
+# TheGamesDB Provider (free API)
+# ============================================================
+
+class TheGamesDBProvider(MetadataProvider):
+    """TheGamesDB.net metadata provider (free)."""
+    
+    BASE_URL = "https://api.thegamesdb.net/v1.1"
+    
+    def __init__(self, config: Dict = None):
+        super().__init__(config)
+        self.api_key = config.get("thegamesdb_key", "") if config else ""
+    
+    def get_name(self) -> str:
+        return "thegamesdb"
+    
+    async def search(self, query: str, system: str = "") -> List[GameMetadata]:
+        if not self.api_key:
+            return []
+        
+        await self._rate_limit()
+        
+        params = {
+            "apikey": self.api_key,
+            "name": query
+        }
+        if system:
+            platform_map = {
+                "nes": "NES", "snes": "SNES", "genesis": "Genesis",
+                "n64": "Nintendo 64", "ps1": "PlayStation", "ps2": "PlayStation 2"
+            }
+            if system.lower() in platform_map:
+                params["platform"] = platform_map[system.lower()]
+        
+        url = f"{self.BASE_URL}/Games/ByGameName"
+        
+        async def _do_request():
+            async with self.session.get(url, params=params) as resp:
+                if resp.status != 200:
+                    return []
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_request)
+        except Exception as e:
+            logging.error(f"TheGamesDB error: {e}")
+            return []
+        
+        results = []
+        for game in data.get("data", {}).get("games", []):
+            meta = GameMetadata(
+                source="thegamesdb",
+                source_id=str(game.get("id", "")),
+                name=game.get("game_title", ""),
+                description=game.get("overview", ""),
+                release_date=game.get("release_date", ""),
+                developers=[game.get("developer", "")] if game.get("developer") else [],
+                publishers=[game.get("publisher", "")] if game.get("publisher") else [],
+                genres=[game.get("genre", "")] if game.get("genre") else [],
+                rating=float(game.get("rating", 0)) * 10 if game.get("rating") else 0,
+            )
+            
+            # Artwork
+            base_url = data.get("base_url", {}).get("original", "https://cdn.thegamesdb.net/images/original")
+            
+            if game.get("boxart"):
+                for box in game["boxart"]:
+                    if box.get("side") == "front":
+                        meta.cover_url = f"{base_url}/boxart/{box['filename']}"
+                        meta.alternative_covers.append({
+                            "url": meta.cover_url, "source": "thegamesdb"
+                        })
+            
+            if game.get("fanart"):
+                for fan in game["fanart"]:
+                    meta.alternative_backgrounds.append({
+                        "url": f"{base_url}/fanart/{fan['filename']}", "source": "thegamesdb"
+                    })
+            
+            if game.get("clearlogo"):
+                meta.logo_url = f"{base_url}/clearlogo/{game['clearlogo'][0]['filename']}"
+            
+            meta.fetched_at = datetime.now().isoformat()
+            results.append(meta)
+        
+        return results
+
+
+# ============================================================
+# ScreenScraper Provider (free for personal use)
+# ============================================================
+
+class ScreenScraperProvider(MetadataProvider):
+    """ScreenScraper.fr metadata provider."""
+    
+    BASE_URL = "https://www.screenscraper.fr/api2"
+    
+    def __init__(self, config: Dict = None):
+        super().__init__(config)
+        self.dev_id = config.get("screenscraper_dev_id", "") if config else ""
+        self.dev_password = config.get("screenscraper_dev_password", "") if config else ""
+        self.user_id = config.get("screenscraper_user_id", "") if config else ""
+        self.user_password = config.get("screenscraper_user_password", "") if config else ""
+    
+    def get_name(self) -> str:
+        return "screen_scraper"
+    
+    async def search(self, query: str, system: str = "") -> List[GameMetadata]:
+        # ScreenScraper uses XML-RPC style API, simplified here
+        # In reality, you'd use their XML API
+        return []
+
+
+# ============================================================
+# SteamGridDB Provider (artwork focused)
+# ============================================================
+
+class SteamGridDBProvider(MetadataProvider):
+    """SteamGridDB.com for high-quality artwork."""
+    
+    BASE_URL = "https://www.steamgriddb.com/api/v2"
+    
+    def __init__(self, config: Dict = None):
+        super().__init__(config)
+        self.api_key = config.get("steamgriddb_key", "") if config else ""
+    
+    def get_name(self) -> str:
+        return "steamgriddb"
+    
+    async def search(self, query: str, system: str = "") -> List[GameMetadata]:
+        if not self.api_key:
+            return []
+        
+        await self._rate_limit()
+        
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        
+        # Search for game
+        url = f"{self.BASE_URL}/search/autocomplete/{query}"
+        
+        async def _do_search():
+            async with self.session.get(url, headers=headers) as resp:
+                if resp.status != 200:
+                    return []
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_search)
+        except Exception:
+            return []
+        
+        results = []
+        for game in data.get("data", [])[:10]:
+            # Get grids for this game
+            game_id = game.get("id")
+            grids = await self._get_grids(game_id, headers)
+            
+            meta = GameMetadata(
+                source="steamgriddb",
+                source_id=str(game_id),
+                name=game.get("name", ""),
+            )
+            
+            for grid in grids:
+                url = grid.get("url", "")
+                if not url:
+                    continue
+                style = grid.get("style", "")
+                if style == "grid" or style == "vertical":
+                    meta.alternative_covers.append({
+                        "url": url, "width": grid.get("width", 0),
+                        "height": grid.get("height", 0), "source": "steamgriddb"
+                    })
+                elif style == "hero":
+                    meta.alternative_backgrounds.append({
+                        "url": url, "source": "steamgriddb"
+                    })
+                elif style == "logo":
+                    meta.alternative_logos.append({
+                        "url": url, "source": "steamgriddb"
+                    })
+            
+            meta.fetched_at = datetime.now().isoformat()
+            results.append(meta)
+        
+        return results
+    
+    async def _get_grids(self, game_id: int, headers: Dict) -> List[Dict]:
+        url = f"{self.BASE_URL}/grids/game/{game_id}"
+        
+        async def _do_request():
+            async with self.session.get(url, headers=headers) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("data", [])
+                return []
+        
+        try:
+            return await self._request_with_retry(_do_request)
+        except Exception:
+            return []
+
+
+# ============================================================
+# MobyGames Provider
+# ============================================================
+
+class MobyGamesProvider(MetadataProvider):
+    """MobyGames.com metadata provider."""
+    
+    BASE_URL = "https://api.mobygames.com/v1"
+    
+    def __init__(self, config: Dict = None):
+        super().__init__(config)
+        self.api_key = config.get("mobygames_key", "") if config else ""
+    
+    def get_name(self) -> str:
+        return "mobygames"
+    
+    async def search(self, query: str, system: str = "") -> List[GameMetadata]:
+        if not self.api_key:
+            return []
+        
+        await self._rate_limit()
+        
+        params = {"api_key": self.api_key, "title": query, "limit": 20}
+        if system:
+            platform_map = {"nes": "nes", "snes": "snes", "genesis": "genesis", "n64": "n64"}
+            if system.lower() in platform_map:
+                params["platform"] = platform_map[system.lower()]
+        
+        url = f"{self.BASE_URL}/games"
+        
+        async def _do_request():
+            async with self.session.get(url, params=params) as resp:
+                if resp.status != 200:
+                    return []
+                return await resp.json()
+        
+        try:
+            data = await self._request_with_retry(_do_request)
+        except Exception:
+            return []
+        
+        results = []
+        for game in data.get("games", []):
+            meta = GameMetadata(
+                source="mobygames",
+                source_id=str(game.get("game_id", "")),
+                name=game.get("title", ""),
+                description=game.get("description", ""),
+                release_date=game.get("first_release_date", ""),
+                genres=[g.get("genre_name", "") for g in game.get("genres", [])],
+                platforms=[p.get("platform_name", "") for p in game.get("platforms", [])],
+            )
+            
+            # Sample cover
+            if game.get("sample_cover", {}).get("image"):
+                meta.cover_url = game["sample_cover"]["image"]
+                meta.alternative_covers.append({"url": meta.cover_url, "source": "mobygames"})
+            
+            meta.fetched_at = datetime.now().isoformat()
+            results.append(meta)
+        
+        return results
+
+
+# ============================================================
+# Local Cache Database
+# ============================================================
+
+class MetadataCache:
+    """SQLite cache for metadata."""
+    
+    def __init__(self, db_path: str = "~/.local/share/richyos/metadata.db"):
+        self.db_path = Path(db_path).expanduser()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_db()
+    
+    def _init_db(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS metadata (
+                    rom_path TEXT PRIMARY KEY,
+                    rom_hash TEXT,
+                    metadata_json TEXT,
+                    provider TEXT,
+                    source_id TEXT,
+                    matched_by TEXT,
+                    confidence REAL,
+                    fetched_at TEXT,
+                    updated_at TEXT
+                )
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_hash ON metadata(rom_hash)
+            """)
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_provider ON metadata(provider)
+            """)
+    
+    def get(self, rom_path: str, rom_hash: str = "") -> Optional[GameMetadata]:
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            if rom_hash:
+                row = conn.execute(
+                    "SELECT metadata_json FROM metadata WHERE rom_hash = ?",
+                    (rom_hash,)
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT metadata_json FROM metadata WHERE rom_path = ?",
+                    (rom_path,)
+                ).fetchone()
+            
+            if row and row["metadata_json"]:
+                try:
+                    return GameMetadata.from_dict(json.loads(row["metadata_json"]))
+                except Exception:
+                    pass
+        return None
+    
+    def set(self, rom_path: str, rom_hash: str, metadata: GameMetadata):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO metadata 
+                   (rom_path, rom_hash, metadata_json, provider, source_id, matched_by, confidence, fetched_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    rom_path, rom_hash,
+                    json.dumps(metadata.to_dict()),
+                    metadata.source, metadata.source_id,
+                    metadata.matched_by, metadata.confidence,
+                    metadata.fetched_at, metadata.updated_at
+                )
+            )
+    
+    def get_all(self) -> List[Tuple[str, GameMetadata]]:
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute("SELECT rom_path, metadata_json FROM metadata").fetchall()
+            results = []
+            for row in rows:
+                try:
+                    meta = GameMetadata.from_dict(json.loads(row["metadata_json"]))
+                    results.append((row["rom_path"], meta))
+                except Exception:
+                    pass
+            return results
+
+
+# ============================================================
+# Main Metadata Manager
+# ============================================================
+
+class MetadataManager:
+    """Main coordinator for metadata fetching."""
+    
+    def __init__(self, config: Dict = None):
+        self.config = config or {}
+        self.cache = MetadataCache()
+        self.providers: List[MetadataProvider] = []
+        self._init_providers()
+    
+    def _init_providers(self):
+        # Order matters - first providers tried first.  The config nests each provider's keys under providers.<name>
+        # ({"igdb": {"enabled": true, "client_id": ...}}) but the providers read flat names (igdb_client_id), so both
+        # spellings are handed over.  Each enabled provider is added once.
+        provider_configs = self.config.get("providers", {})
+        for name, cls in (("igdb", IGDBProvider), ("thegamesdb", TheGamesDBProvider),
+                          ("steamgriddb", SteamGridDBProvider), ("mobygames", MobyGamesProvider),
+                          ("screenscraper", ScreenScraperProvider)):
+            cfg = provider_configs.get(name, {})
+            if cfg.get("enabled", False):
+                self.providers.append(cls({**cfg, **{f"{name}_{k}": v for k, v in cfg.items()}}))
+
+    async def fetch_metadata(self, rom: ROMInfo, preferred_provider: str = "") -> Optional[GameMetadata]:
+        """Fetch metadata for a ROM, trying multiple providers."""
+        
+        # Check cache first
+        cached = self.cache.get(rom.path, rom.md5)
+        if cached:
+            return cached
+        
+        # Try providers in order
+        for provider in self.providers:
+            if preferred_provider and provider.get_name() != preferred_provider:
+                continue
+            
+            try:
+                async with provider:
+                    results = await provider.search(rom.name, rom.system)
+                    if results:
+                        matches = provider._match_rom_to_results(rom, results)
+                        if matches:
+                            best_match, confidence = matches[0]
+                            best_match.matched_by = provider.get_name()
+                            best_match.confidence = confidence
+                            best_match.matched_rom_path = rom.path
+                            
+                            # Cache result
+                            self.cache.set(rom.path, rom.md5, best_match)
+                            return best_match
+            except Exception as e:
+                logging.error(f"Provider {provider.get_name()} failed: {e}")
+                continue
+        
+        return None
+    
+    async def fetch_all_metadata(self, roms: List[ROMInfo]) -> Dict[str, GameMetadata]:
+        """Fetch metadata for multiple ROMs concurrently."""
+        semaphore = asyncio.Semaphore(3)  # Limit concurrent requests
+        
+        async def fetch_one(rom):
+            async with semaphore:
+                return rom.path, await self.fetch_metadata(rom)
+        
+        tasks = [fetch_one(rom) for rom in roms]
+        results = await asyncio.gather(*tasks)
+        return {path: meta for path, meta in results if meta}
+    
+    def get_cached(self, rom_path: str) -> Optional[GameMetadata]:
+        return self.cache.get(rom_path)
+    
+    def get_all_cached(self) -> List[Tuple[str, GameMetadata]]:
+        return self.cache.get_all()
+
+
+# ============================================================
+# ROM Scanner
+# ============================================================
+
+class ROMScanner:
+    """Scans ROM directories and extracts info."""
+    
+    SYSTEM_EXTS = {
+        "nes": [".nes"],
+        "snes": [".sfc", ".smc"],
+        "genesis": [".gen", ".md", ".bin"],
+        "n64": [".n64", ".v64", ".z64"],
+        "ps1": [".bin", ".cue", ".iso", ".pbp"],
+        "ps2": [".iso", ".bin", ".cue"],
+        "psp": [".iso", ".cso"],
+        "vita": [".vpk"],
+        "gb": [".gb"],
+        "gbc": [".gbc"],
+        "gba": [".gba"],
+        "nds": [".nds"],
+        "wii": [".wbfs", ".wbf1", ".iso"],
+        "gamecube": [".iso", ".gcm", ".ciso"],
+        "xbox": [".iso", ".xbe"],
+    }
+    
+    EXT_TO_SYSTEM = {}
+    for sys, exts in SYSTEM_EXTS.items():
+        for ext in exts:
+            EXT_TO_SYSTEM[ext.lower()] = sys
+    
+    def __init__(self, roms_dir: str = "~/Games/ROMs"):
+        self.roms_dir = Path(roms_dir).expanduser()
+    
+    def scan(self) -> List[ROMInfo]:
+        """Scan all ROM directories."""
+        roms = []
+        
+        if not self.roms_dir.exists():
+            return roms
+        
+        for ext, system in self.EXT_TO_SYSTEM.items():
+            sys_dir = self.roms_dir / system
+            if not sys_dir.exists():
+                continue
+            
+            for rom_path in sys_dir.rglob(f"*{ext}"):
+                if not rom_path.is_file():
+                    continue
+                
+                stat = rom_path.stat()
+                
+                # Compute hashes for matching
+                md5_hash = self._hash_file(rom_path, "md5")
+                crc32_hash = self._hash_file(rom_path, "crc32")
+                
+                # Clean name from filename
+                name = self._clean_name(rom_path.stem)
+                
+                rom = ROMInfo(
+                    path=str(rom_path),
+                    filename=rom_path.name,
+                    extension=ext,
+                    size=stat.st_size,
+                    crc32=crc32_hash,
+                    md5=md5_hash,
+                    system=system,
+                    name=name
+                )
+                roms.append(rom)
+        
+        return roms
+    
+    def _hash_file(self, path: Path, algo: str) -> str:
+        """Compute file hash."""
+        if algo == "md5":
+            h = hashlib.md5()
+        elif algo == "crc32":
+            import zlib
+            h = zlib.crc32(b"")
+        else:
+            h = hashlib.sha1()
+        
+        try:
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(8192), b""):
+                    if algo == "crc32":
+                        h = zlib.crc32(chunk, h)
+                    else:
+                        h.update(chunk)
+            if algo == "crc32":
+                return format(h & 0xffffffff, '08x')
+            return h.hexdigest()
+        except Exception:
+            return ""
+    
+    def _clean_name(self, filename: str) -> str:
+        """Clean ROM filename to game name."""
+        import re
+        # Remove region tags, version, etc.
+        name = re.sub(r'\([^)]*\)', '', filename)  # (USA), (Europe), etc.
+        name = re.sub(r'\[[^\]]*\]', '', name)      # [v1.0], [!], etc.
+        name = re.sub(r'[-_](?:\d+\.)?\d+$', '', name)  # version numbers
+        name = re.sub(r'[_\-]+', ' ', name)          # underscores/dashes to spaces
+        name = re.sub(r'\s+', ' ', name).strip()
+        return name
+
+
+# ============================================================
+# Artwork Downloader
+# ============================================================
+
+_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+
+
+def _safe_part(text, limit: int = 80) -> str:
+    """Part of a file name made from something a web service sent: letters, digits and . _ - only, never a path."""
+    cleaned = "".join(c if (c.isascii() and (c.isalnum() or c in "._-")) else "_" for c in str(text)).lstrip(".")
+    return cleaned[:limit] or "item"
+
+
+class ArtworkDownloader:
+    """Downloads and manages artwork files."""
+    
+    def __init__(self, artwork_dir: str = "~/.local/share/richyos/artwork"):
+        self.artwork_dir = Path(artwork_dir).expanduser()
+        self.artwork_dir.mkdir(parents=True, exist_ok=True)
+        (self.artwork_dir / "covers").mkdir(exist_ok=True)
+        (self.artwork_dir / "backgrounds").mkdir(exist_ok=True)
+        (self.artwork_dir / "logos").mkdir(exist_ok=True)
+        (self.artwork_dir / "screenshots").mkdir(exist_ok=True)
+    
+    async def download_artwork(self, metadata: GameMetadata, session: aiohttp.ClientSession) -> GameMetadata:
+        """Download all artwork for a game."""
+        
+        # Download cover
+        if metadata.cover_url:
+            local = await self._download(metadata.cover_url, "covers", metadata.source_id, "cover")
+            if local:
+                metadata.local_cover = local
+        
+        # Download alternative covers
+        for i, alt in enumerate(metadata.alternative_covers):
+            url = alt.get("url", "")
+            if url:
+                local = await self._download(url, "covers", metadata.source_id, f"cover_alt_{i}")
+                if local and local not in metadata.alternative_covers[i].values():
+                    alt["local_path"] = local
+        
+        # Download backgrounds
+        for i, bg in enumerate(metadata.alternative_backgrounds):
+            url = bg.get("url", "")
+            if url:
+                local = await self._download(url, "backgrounds", metadata.source_id, f"bg_{i}")
+                if local:
+                    if not metadata.local_background:
+                        metadata.local_background = local
+                    bg["local_path"] = local
+        
+        # Download logos
+        for i, logo in enumerate(metadata.alternative_logos):
+            url = logo.get("url", "")
+            if url:
+                local = await self._download(url, "logos", metadata.source_id, f"logo_{i}")
+                if local:
+                    if not metadata.local_logo:
+                        metadata.local_logo = local
+                    logo["local_path"] = local
+        
+        # Download screenshots
+        for i, url in enumerate(metadata.screenshot_urls):
+            local = await self._download(url, "screenshots", metadata.source_id, f"shot_{i}")
+            if local:
+                metadata.local_screenshots.append(local)
+        
+        return metadata
+    
+    async def _download(self, url: str, subdir: str, game_id: str, name: str) -> Optional[str]:
+        """Download single image with retry."""
+        for attempt in range(3):
+            try:
+                from urllib.parse import urlsplit
+                ext = Path(urlsplit(url).path).suffix.lower()
+                ext = ext if ext in _IMAGE_EXTS else ".jpg"
+                filename = f"{_safe_part(game_id)}_{_safe_part(name)}{ext}"
+                path = self.artwork_dir / subdir / filename
+                
+                if path.exists():
+                    return str(path)
+                
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(url) as resp:
+                        if resp.status == 200:
+                            data = await resp.read()
+                            path.write_bytes(data)
+                            return str(path)
+                return None
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                if attempt < 2:
+                    await asyncio.sleep(1 * (2 ** attempt))
+                else:
+                    logging.error(f"Download failed for {url}: {e}")
+            except Exception as e:
+                logging.error(f"Download failed for {url}: {e}")
+                break
+        return None
+
+
+# ============================================================
+# CLI Entry Point
+# ============================================================
+
+async def main():
+    import argparse
+    
+    parser = argparse.ArgumentParser(description="RichyOS Metadata Tool")
+    parser.add_argument("command", choices=["scan", "fetch", "download", "ui"])
+    parser.add_argument("--roms-dir", default="~/Games/ROMs", help="ROMs directory")
+    parser.add_argument("--system", help="Filter by system")
+    parser.add_argument("--provider", help="Specific provider to use")
+    parser.add_argument("--rom", help="Specific ROM path")
+    parser.add_argument("--config", default="~/.config/richy-metadata.json", help="Config file")
+    args = parser.parse_args()
+    
+    # Load config
+    config_path = Path(args.config).expanduser()
+    config = {}
+    if config_path.exists():
+        with open(config_path) as f:
+            config = json.load(f)
+    
+    if args.command == "scan":
+        scanner = ROMScanner(args.roms_dir)
+        roms = scanner.scan()
+        if args.system:
+            roms = [r for r in roms if r.system == args.system]
+        print(f"Found {len(roms)} ROMs")
+        for rom in roms[:20]:
+            print(f"  {rom.system}: {rom.name} ({rom.filename})")
+    
+    elif args.command == "fetch":
+        scanner = ROMScanner(args.roms_dir)
+        roms = scanner.scan()
+        if args.system:
+            roms = [r for r in roms if r.system == args.system]
+        
+        manager = MetadataManager(config)
+        results = await manager.fetch_all_metadata(roms)
+        
+        print(f"Fetched metadata for {len(results)} games")
+        for path, meta in list(results.items())[:10]:
+            print(f"  {meta.name} [{meta.source}] - {meta.rating}/100")
+    
+    elif args.command == "download":
+        manager = MetadataManager(config)
+        downloader = ArtworkDownloader()
+        
+        async with aiohttp.ClientSession() as session:
+            for path, meta in manager.get_all_cached():
+                await downloader.download_artwork(meta, session)
+                print(f"Downloaded artwork for {meta.name}")
+    
+    elif args.command == "ui":
+        # Launch Qt UI
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))      # the window lives in ui/ next to src/
+        from ui import main as ui_main
+        ui_main()
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(main())
+
+
+# ============================================================
+# Config Example
+# ============================================================
+"""
+Save as ~/.config/richy-metadata.json:
+
+{
+  "providers": {
+    "igdb": {
+      "enabled": true,
+      "client_id": "your_twitch_client_id",
+      "client_secret": "your_twitch_client_secret"
+    },
+    "thegamesdb": {
+      "enabled": true,
+      "key": "your_api_key"
+    },
+    "steamgriddb": {
+      "enabled": true,
+      "key": "your_api_key"
+    },
+    "mobygames": {
+      "enabled": true,
+      "key": "your_api_key"
+    }
+  }
+}
+"""
