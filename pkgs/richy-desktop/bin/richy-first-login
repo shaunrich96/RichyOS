@@ -20,7 +20,9 @@ set_font() {  # set_font <group> <key> <font>
 signal() { dbus-send --session --type=signal "$@" 2>/dev/null || true; }
 apply_look() {
   if ours "$(setting Icons Theme)" '^WhiteSur'; then
-    kwriteconfig6 --file kdeglobals --group Icons --key Theme Richy
+    # Plasma keeps the applied look as defaults of its own, and a value equal to a default is not written. Without those
+    # defaults it is, so that programs started outside Plasma see it too.
+    XDG_CONFIG_DIRS=/etc/xdg kwriteconfig6 --file kdeglobals --group Icons --key Theme Richy
   fi
   set_font General font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
   set_font General menuFont "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
@@ -59,7 +61,26 @@ fi
 # Look-and-feel: pick the dark WhiteSur package if installed.
 laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | grep -i 'dark' | head -n1 | awk '{print $1}')
 [ -z "$laf" ] && laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | head -n1 | awk '{print $1}')
-[ -n "$laf" ] && plasma-apply-lookandfeel -a "$laf"
+# It brings its own icon theme, and programs that are already open would keep showing it. So it is applied from a
+# passing copy that names our icons instead.
+apply_laf() {
+  local tmp dir
+  for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" /usr/local/share /usr/share; do
+    dir="$dir/plasma/look-and-feel/$1"
+    [ -f "$dir/contents/defaults" ] || continue
+    tmp=$(mktemp -d) || break
+    mkdir -p "$tmp/plasma/look-and-feel"
+    if cp -rL "$dir" "$tmp/plasma/look-and-feel/" &&
+       sed -i '/^\[kdeglobals\]\[Icons\]/,/^\[/ s/^Theme=.*/Theme=Richy/' "$tmp/plasma/look-and-feel/$1/contents/defaults"; then
+      XDG_DATA_HOME="$tmp" plasma-apply-lookandfeel -a "$1"
+      rm -rf "$tmp"
+      return
+    fi
+    rm -rf "$tmp"
+  done
+  plasma-apply-lookandfeel -a "$1"
+}
+[ -n "$laf" ] && apply_laf "$laf"
 
 # RichyOS colours (black + neon blue) go on top of WhiteSur, then icons, font and the black macOS cursor.
 plasma-apply-colorscheme RichyNeon
