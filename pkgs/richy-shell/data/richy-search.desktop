@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RichyOS Search
+Comment=Search apps, games, files and do quick maths
+Exec=richy-search --toggle
+Icon=richy-search
+Categories=Utility;
+Keywords=spotlight;find;launcher;

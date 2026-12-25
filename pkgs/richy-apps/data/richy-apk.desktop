@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install Android App
+Comment=Install and run an APK with Waydroid (no Google Play Services)
+Exec=richy-apk install %f
+Icon=richy-android
+MimeType=application/vnd.android.package-archive;
+Categories=System;
+NoDisplay=true

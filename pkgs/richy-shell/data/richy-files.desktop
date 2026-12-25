@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Browse, copy, move and trash files and folders
+Exec=richy-files %U
+Icon=richy-files
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=folder;explorer;finder;documents;trash;
+StartupWMClass=richy-files

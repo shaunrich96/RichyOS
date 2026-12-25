@@ -1,0 +1,7 @@
+post_install() {
+  # Only linked, never started, so this also works inside arch-chroot during installation.
+  systemctl enable richy-update.timer waydroid-container.service >/dev/null 2>&1 || true
+  systemctl --global enable richy-update-check.timer >/dev/null 2>&1 || true
+}
+
+# No post_upgrade: packages now update daily, and enabling the timers again each time would undo a user's `systemctl disable`.

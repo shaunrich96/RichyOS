@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-# RichyOS shell launcher — run from anywhere: richyos-shell
-exec python3 /opt/richyos/richyos-shell/main.py "$@"

@@ -1,0 +1,11 @@
+[services][richy-search.desktop]
+_launch=Meta+Space
+
+[services][richy-xmb-toggle.desktop]
+_launch=Meta+X
+
+[services][richy-taskman.desktop]
+_launch=Ctrl+Shift+Esc
+
+[services][richy-files.desktop]
+_launch=Meta+E

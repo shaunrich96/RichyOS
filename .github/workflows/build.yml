@@ -1,0 +1,213 @@
+# Builds every RichyOS package on Arch Linux, then the ISO.
+name: Build RichyOS
+
+on:
+  push:
+    branches: [RichyOS_Ver.Claw]
+  pull_request:
+    branches: [RichyOS_Ver.Claw]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# One run at a time per branch. On the main line a run always finishes, so publishing is never cut off halfway.
+concurrency:
+  group: richyos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A minute-long check of every package name, before anything slow starts.
+  names:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    outputs:
+      aur: ${{ steps.list.outputs.aur }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git jq
+      - uses: actions/checkout@v4
+      - name: Every dependency exists in the Arch repositories, the AUR list or this repository
+        run: .github/scripts/check-names.sh
+      - name: List the AUR builds
+        id: list
+        # A package marked "install" is built in the same job as the package after it, which needs it.
+        run: |
+          awk '!/^[[:space:]]*(#|$)/ { group = group (group ? " " : "") $1; if ($2 != "install") { print group; group = "" } }' \
+            iso/aur-packages.txt | jq -Rnc '"aur=" + ([inputs] | tojson)' -r >> "$GITHUB_OUTPUT"
+
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libegl1 libgl1 libglx-mesa0 libegl-mesa0 libxkbcommon0 \
+            libdbus-1-3 libfontconfig1 libglib2.0-0 libnss3 libpulse0 shellcheck libarchive-tools
+          pip install -q pytest pyside6 psutil aiohttp numpy pysdl2 pysdl2-dll pillow evdev pyopengl
+      - run: python -m pytest -q -rs
+      - name: The real box art server still answers (only a warning, since it isn't ours)
+        continue-on-error: true
+        run: timeout 180 python .github/scripts/check-covers.py
+
+  own:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # package versions count commits
+      - run: .github/scripts/as-builder.sh ./build.sh own
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-own
+          path: build/repo/*.pkg.tar.zst
+          compression-level: 0
+          retention-days: 5
+
+  aur:
+    needs: names
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        packages: ${{ fromJson(needs.names.outputs.aur) }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v4
+      - name: Find the AUR versions
+        id: key
+        # The week is part of the key so that nothing stays linked against libraries Arch has since replaced.
+        run: |
+          revisions=""
+          for p in ${{ matrix.packages }}; do
+            rev="$(git ls-remote "https://aur.archlinux.org/$p.git" refs/heads/master | cut -c1-12)"
+            [ -n "$rev" ] || { echo "::error::$p is not in the AUR"; exit 1; }
+            revisions+="-$p-$rev"
+          done
+          echo "key=aur2$revisions-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "name=pkg-$(echo ${{ matrix.packages }} | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: build/repo
+          key: ${{ steps.key.outputs.key }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        id: build
+        run: |
+          if .github/scripts/as-builder.sh ./build.sh aur ${{ matrix.packages }}; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            .github/scripts/published-packages.sh ${{ matrix.packages }}
+          fi
+      - if: steps.build.outputs.built == 'true'      # never keep the stand-in for a failed build
+        uses: actions/cache/save@v4
+        with:
+          path: build/repo
+          key: ${{ steps.key.outputs.key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.key.outputs.name }}
+          path: build/repo/*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  iso:
+    needs: [own, aur]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift
+          df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+          path: build/repo
+      - name: Build the ISO
+        run: |
+          docker run --rm --privileged -v "$PWD:/src" -w /src archlinux:base-devel bash -euc '
+            pacman-key --init
+            pacman-key --populate
+            pacman -Syu --noconfirm --needed archiso grub
+            ./build.sh index
+            ./build.sh iso'
+          sudo chown -R "$USER:" out
+          sudo rm -rf build/work
+          cd out && sha256sum *.iso | tee SHA256SUMS && ls -lh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: richyos-iso
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  boot:
+    name: boot (${{ matrix.check }})
+    needs: iso
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [disc, console, games, install]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: richyos-iso
+          path: out
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android      # room for the virtual disk
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-utils ovmf libarchive-tools imagemagick \
+            genisoimage gcc-mingw-w64-x86-64 binutils-m68k-linux-gnu
+          sudo chmod 666 /dev/kvm
+      - if: matrix.check == 'games'
+        run: .github/scripts/make-test-games.sh games.iso
+      - name: Start the ISO in a virtual machine
+        run: python3 .github/scripts/boot-iso.py out/*.iso boot-test ${{ matrix.check }} games.iso
+      - if: always()
+        run: rm -rf boot-test/boot boot-test/answers* boot-test/*.qcow2 boot-test/*.qmp boot-test/*.serial
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-test-${{ matrix.check }}
+          path: boot-test/
+          retention-days: 14
+
+  # The rolling release "packages" is the pacman repository that installed systems update from.
+  publish:
+    needs: [tests, own, aur]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/RichyOS_Ver.Claw'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+          path: build/repo
+      - run: .github/scripts/publish-packages.sh

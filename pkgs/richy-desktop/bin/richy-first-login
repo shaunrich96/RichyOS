@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Runs at every Plasma login but does its work once per user: WhiteSur look, our icons, font and sounds, traffic-light buttons,
+# macOS-style top bar. Someone who was set up before the icons and font or the sounds came gets just those, once.
+set -uo pipefail
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/richy"
+marker="$state/first-login-done"
+look="$state/look-2"            # icons "Richy" and the Inter font; a new number here reaches everyone again
+sounds="$state/sounds-1"        # the sound theme "Richy"
+[ -e "$marker" ] && [ -e "$look" ] && [ -e "$sounds" ] && exit 0
+mkdir -p "$state"
+
+setting() { kreadconfig6 --file kdeglobals --group "$1" --key "$2"; }
+ours() {  # ours <value> <pattern> : on the very first login everything is ours to set; later only what still has our old value
+  [ ! -e "$marker" ] || [[ -z "$1" || "$1" =~ $2 ]]
+}
+set_font() {  # set_font <group> <key> <font>
+  if ours "$(setting "$1" "$2")" '^(Exo 2|Orbitron),'; then kwriteconfig6 --file kdeglobals --group "$1" --key "$2" "$3"; fi
+}
+signal() { dbus-send --session --type=signal "$@" 2>/dev/null || true; }
+apply_look() {
+  if ours "$(setting Icons Theme)" '^WhiteSur'; then
+    # Plasma keeps the applied look as defaults of its own, and a value equal to a default is not written. Without those
+    # defaults it is, so that programs started outside Plasma see it too.
+    XDG_CONFIG_DIRS=/etc/xdg kwriteconfig6 --file kdeglobals --group Icons --key Theme Richy
+  fi
+  set_font General font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font General menuFont "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font General toolBarFont "Inter,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font General smallestReadableFont "Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  set_font WM activeFont "Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1"
+  # Tell the programs that are already open, the way KDE's own settings pages do (4 = icons, one signal per icon group).
+  local group
+  for group in 0 1 2 3 4 5; do
+    signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 "int32:$group"
+    signal /KIconLoader org.kde.KIconLoader.iconChanged "int32:$group"
+  done
+  signal /KDEPlatformTheme org.kde.KDEPlatformTheme.refreshFonts
+  touch "$look"
+}
+
+apply_sounds() {
+  if ours "$(setting Sounds Theme)" '^(ocean|freedesktop)$'; then
+    kwriteconfig6 --file kdeglobals --group Sounds --key Theme Richy --notify      # programs already open change too
+  fi
+  touch "$sounds"
+}
+
+# Wait (up to ~60 s) for plasmashell to appear on the session bus.
+for _ in $(seq 1 120); do
+  qdbus6 org.kde.plasmashell >/dev/null 2>&1 && break
+  sleep 0.5
+done
+
+if [ -e "$marker" ]; then
+  [ -e "$look" ] || apply_look
+  [ -e "$sounds" ] || apply_sounds
+  exit 0
+fi
+
+# Look-and-feel: pick the dark WhiteSur package if installed.
+laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | grep -i 'dark' | head -n1 | awk '{print $1}')
+[ -z "$laf" ] && laf=$(plasma-apply-lookandfeel --list 2>/dev/null | grep -i 'whitesur' | head -n1 | awk '{print $1}')
+# It brings its own icon theme, and programs that are already open would keep showing it. So it is applied from a
+# passing copy that names our icons instead.
+apply_laf() {
+  local tmp dir
+  for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" /usr/local/share /usr/share; do
+    dir="$dir/plasma/look-and-feel/$1"
+    [ -f "$dir/contents/defaults" ] || continue
+    tmp=$(mktemp -d) || break
+    mkdir -p "$tmp/plasma/look-and-feel"
+    if cp -rL "$dir" "$tmp/plasma/look-and-feel/" &&
+       sed -i '/^\[kdeglobals\]\[Icons\]/,/^\[/ s/^Theme=.*/Theme=Richy/' "$tmp/plasma/look-and-feel/$1/contents/defaults"; then
+      XDG_DATA_HOME="$tmp" plasma-apply-lookandfeel -a "$1"
+      rm -rf "$tmp"
+      return
+    fi
+    rm -rf "$tmp"
+  done
+  plasma-apply-lookandfeel -a "$1"
+}
+[ -n "$laf" ] && apply_laf "$laf"
+
+# RichyOS colours (black + neon blue) go on top of WhiteSur, then icons, font and the black macOS cursor.
+plasma-apply-colorscheme RichyNeon
+kwriteconfig6 --file kdeglobals --group General --key AccentColor "0,229,255"
+apply_look
+apply_sounds
+plasma-apply-cursortheme macOS 2>/dev/null || true
+
+# macOS-style window buttons on the left (close, minimise, maximise).
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft XIA
+kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight ""
+qdbus6 org.kde.KWin /KWin reconfigure 2>/dev/null || true
+
+# Wallpaper.
+plasma-apply-wallpaperimage /usr/share/backgrounds/richy/richy-wave.svg 2>/dev/null || true
+
+# Top bar + desktop clock.
+qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+  "$(cat /usr/lib/richy/plasma-layout.js)" >/dev/null 2>&1 || true
+
+touch "$marker"

@@ -1,0 +1,72 @@
+# RichyOS boot splash: neon-blue particles drift up behind the logo, like a console start-up screen.
+# Written in Plymouth's own script language (the other RichyOS repository's script used JavaScript calls that Plymouth does
+# not have). Never run on a real boot or in Plymouth itself, so untested; see the README.
+# There is no passphrase prompt in this theme: with an encrypted disk, press Esc during boot to see the text prompt.
+
+Window.SetBackgroundTopColor(0.04, 0.04, 0.06);
+Window.SetBackgroundBottomColor(0.0, 0.0, 0.02);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+
+PARTICLES = 48;
+LOGO_START = 100;      # frame at which the logo starts to fade in (the refresh runs about 50 times a second)
+LOGO_FRAMES = 75;      # how many frames the fade takes
+
+logo_image = Image("richyos_logo.png");
+logo_sprite = Sprite(logo_image);
+logo_sprite.SetX(screen_w / 2 - logo_image.GetWidth() / 2);
+logo_sprite.SetY(screen_h / 2 - logo_image.GetHeight() / 2 - 30);
+logo_sprite.SetZ(10);
+logo_sprite.SetOpacity(0);
+
+tag_image = Image("richyos_text.png");
+tag_sprite = Sprite(tag_image);
+tag_sprite.SetX(screen_w / 2 - tag_image.GetWidth() / 2);
+tag_sprite.SetY(screen_h / 2 + 50);
+tag_sprite.SetZ(10);
+tag_sprite.SetOpacity(0);
+
+base_particle = Image("particle.png");
+for (i = 0; i < PARTICLES; i++) {
+    size = 6 + Math.Random() * 18;
+    particle[i].sprite = Sprite(base_particle.Scale(size, size));
+    particle[i].sprite.SetZ(1);
+    particle[i].x = Math.Random() * screen_w;
+    particle[i].y = Math.Random() * screen_h;
+    particle[i].speed = 0.6 + Math.Random() * 1.6;
+    particle[i].phase = Math.Random() * 6.28;
+    particle[i].sprite.SetOpacity(0);
+}
+
+frame = 0;
+
+fun refresh_callback() {
+    frame = frame + 1;
+
+    fade = frame / 100;
+    if (fade > 1) fade = 1;
+
+    for (i = 0; i < PARTICLES; i++) {
+        particle[i].y = particle[i].y - particle[i].speed;
+        if (particle[i].y < -40) {
+            particle[i].y = screen_h + 10;
+            particle[i].x = Math.Random() * screen_w;
+        }
+        particle[i].sprite.SetX(particle[i].x + Math.Sin(frame / 25 + particle[i].phase) * 12);
+        particle[i].sprite.SetY(particle[i].y);
+        particle[i].sprite.SetOpacity(fade * (0.25 + 0.2 * Math.Sin(frame / 18 + particle[i].phase)));
+    }
+
+    if (frame > LOGO_START) {
+        t = (frame - LOGO_START) / LOGO_FRAMES;
+        if (t > 1) t = 1;
+        t = t * t * (3 - 2 * t);
+        pulse = 1;
+        if (frame > LOGO_START + LOGO_FRAMES) pulse = 0.92 + 0.08 * Math.Sin(frame / 30);
+        logo_sprite.SetOpacity(t * pulse);
+        tag_sprite.SetOpacity(t * pulse * 0.8);
+    }
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);

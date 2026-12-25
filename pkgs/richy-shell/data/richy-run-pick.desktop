@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Run Windows Program…
+Exec=richy-run --pick
+Comment=Install or open a Windows .exe or .msi with Proton
+Icon=richy-windows
+Categories=System;Game;

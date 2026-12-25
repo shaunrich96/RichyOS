@@ -1,0 +1,13 @@
+[Unit]
+Description=RichyOS Discord Rich Presence (shows the game you are playing)
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/richy-presence
+Restart=on-failure
+RestartSec=10
+# a missing Discord application id is not an error worth restarting for: the daemon exits 0 and says what to do
+SuccessExitStatus=0
+
+[Install]
+WantedBy=graphical-session.target

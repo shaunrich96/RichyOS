@@ -1,0 +1,8 @@
+post_install() {
+  # Enable for every user's session. Only links the units, so this also works inside arch-chroot.
+  systemctl --global enable richy-padmouse.service richy-presence.service >/dev/null 2>&1 || true
+}
+
+post_upgrade() {
+  post_install
+}

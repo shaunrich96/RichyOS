@@ -1,0 +1,13 @@
+# Extra packages for the RichyOS live/install image (the releng profile already has the base system).
+richy-desktop
+richy-hardware
+richy-apps
+archinstall
+sddm
+konsole
+dolphin
+kate
+spectacle
+firefox
+mesa-utils
+vulkan-tools

@@ -1,0 +1,13 @@
+.superpowers/
+venv/
+__pycache__/
+*.pyc
+build/
+out/
+.pytest_cache/
+build/
+out/
+pkgs/*/pkg/
+pkgs/*/src/
+*.pkg.tar.zst
+venv

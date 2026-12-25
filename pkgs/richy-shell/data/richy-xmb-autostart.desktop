@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=RichyOS XMB
+Exec=richy-xmb
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2
+NoDisplay=true

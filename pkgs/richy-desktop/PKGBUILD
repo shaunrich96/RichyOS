@@ -1,0 +1,40 @@
+# Maintainer: RichyOS
+# Desktop integration: sessions, WhiteSur setup, kwin rule, shortcut, wallpaper. Builds from $startdir.
+pkgname=richy-desktop
+pkgver=0.1.0
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
+pkgdesc='RichyOS desktop: Plasma + WhiteSur macOS-style look, XMB dock integration, gaming tweaks'
+arch=(any)
+url='https://example.invalid/richy-os'
+license=('GPL-3.0-or-later')
+install=richy-desktop.install
+depends=(richy-shell plasma-desktop plasma-workspace kwin sddm gamescope steam qt6-tools
+         pipewire pipewire-pulse pipewire-alsa wireplumber rtkit networkmanager plasma-nm bluez
+         plasma-pa bluedevil powerdevil kscreen
+         whitesur-kde-theme whitesur-icon-theme whitesur-gtk-theme apple_cursor inter-font ocean-sound-theme
+         xdg-desktop-portal-kde noto-fonts
+         konsole dolphin kate spectacle firefox kdotool
+         richy-metadata richy-plymouth)   # terminal, files, browser; kdotool feeds the XMB 'Running' row; richy-metadata fetches cover art;
+                                          # richy-plymouth is the boot splash (installed off until richy-plymouth-enable)
+
+package() {
+  local src="$startdir"
+  install -Dm755 "$src/bin/richy-session" "$pkgdir/usr/bin/richy-session"
+  install -Dm755 "$src/bin/richy-first-login" "$pkgdir/usr/bin/richy-first-login"
+  install -Dm644 "$src/data/plasma-layout.js" "$pkgdir/usr/lib/richy/plasma-layout.js"
+  install -Dm644 "$src/data/richy-desktop.desktop" "$pkgdir/usr/share/wayland-sessions/richy-desktop.desktop"
+  install -Dm644 "$src/data/richy-console.desktop" "$pkgdir/usr/share/wayland-sessions/richy-console.desktop"
+  install -Dm644 "$src/data/kwinrulesrc" "$pkgdir/etc/skel/.config/kwinrulesrc"
+  install -Dm644 "$src/data/kglobalshortcutsrc" "$pkgdir/etc/skel/.config/kglobalshortcutsrc"
+  install -Dm644 "$src/data/richy-first-login.desktop" "$pkgdir/etc/xdg/autostart/richy-first-login.desktop"
+  install -Dm644 "$src/data/richy-wave.svg" "$pkgdir/usr/share/backgrounds/richy/richy-wave.svg"
+  install -Dm644 "$src/data/99-richy-gaming.conf" "$pkgdir/usr/lib/sysctl.d/99-richy-gaming.conf"
+  install -Dm644 "$src/data/richy-logo.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/richy-logo.svg"
+  install -Dm644 "$src/data/mimeapps.list" "$pkgdir/etc/xdg/mimeapps.list"
+  install -Dm644 "$src/data/RichyNeon.colors" "$pkgdir/usr/share/color-schemes/RichyNeon.colors"
+  install -Dm644 "$src/data/90-richy-cursor.conf" "$pkgdir/usr/lib/environment.d/90-richy-cursor.conf"
+  install -Dm644 "$src/data/icons-default-index.theme" "$pkgdir/etc/skel/.icons/default/index.theme"   # not /usr/share/icons/default: that is default-cursors' file
+  install -Dm644 "$src/data/sddm-theme.conf" "$pkgdir/usr/share/sddm/themes/breeze/theme.conf.user"
+  install -Dm644 "$src/data/kdeglobals" "$pkgdir/etc/skel/.config/kdeglobals"      # icons and fonts, right from the first second
+  install -Dm644 "$src/data/kcminputrc" "$pkgdir/etc/skel/.config/kcminputrc"
+}

@@ -1,0 +1,22 @@
+# Maintainer: RichyOS
+# Cover art and details (IGDB, TheGamesDB, ScreenScraper, SteamGridDB, MobyGames) for the ROMs in ~/Games/ROMs. The scraper
+# and its window come from the other RichyOS repository (MIT); the dock shows the covers it saves. Builds from $startdir.
+pkgname=richy-metadata
+pkgver=1.0.0
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
+pkgdesc='RichyOS game art scraper: cover art and descriptions for your ROMs'
+arch=(any)
+url='https://github.com/shaunrich96/RichyOS'
+license=(MIT)
+depends=(python pyside6 python-aiohttp)
+optdepends=('richy-shell: shows the saved covers on the ROM tiles in the dock')
+
+package() {
+  local src="$startdir"
+  install -Dm644 "$src/scraper/metadata.py" "$pkgdir/usr/lib/richy-metadata/src/metadata.py"
+  install -Dm644 "$src/ui/__init__.py" "$pkgdir/usr/lib/richy-metadata/ui/__init__.py"
+  install -Dm755 "$src/bin/richy-metadata" "$pkgdir/usr/bin/richy-metadata"
+  install -Dm755 "$src/bin/richy-metadata-ui" "$pkgdir/usr/bin/richy-metadata-ui"
+  install -Dm644 "$src/richy-metadata-ui.desktop" "$pkgdir/usr/share/applications/richy-metadata-ui.desktop"
+  install -Dm644 "$src/richy-metadata.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/richy-metadata.svg"
+}

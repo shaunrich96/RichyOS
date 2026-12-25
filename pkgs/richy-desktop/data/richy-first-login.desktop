@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=RichyOS first-login setup
+Exec=/usr/bin/richy-first-login
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=2

@@ -1,0 +1,16 @@
+# AUR packages built by `build.sh repo` (order matters: dependencies first). Needs a non-root user with sudo.
+# "install" after a name also installs it on the build machine, because a later package in this list needs it to build.
+whitesur-icon-theme
+whitesur-kde-theme
+whitesur-gtk-theme
+apple_cursor
+python-pysdl2
+proton-ge-custom-bin
+kdotool
+rapidyaml install
+pcsx2
+melonds
+vita3k-bin
+game-devices-udev
+simpmusic-bin
+paru-bin

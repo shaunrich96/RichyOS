@@ -1,9 +1,0 @@
-[Desktop Entry]
-Name=RichyOS Shell
-GenericName=PS3 XMB Taskbar / Game Launcher
-Comment=RichyOS XMB menu, game launcher, task manager
-Exec=richyos-shell
-Icon=richyos
-Terminal=false
-Type=Application
-Categories=Game;System;

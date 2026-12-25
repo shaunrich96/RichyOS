@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RichyOS XMB
+Exec=richy-xmb
+Comment=Game and app dock
+Icon=richy-xmb
+Categories=System;
+StartupWMClass=richy-xmb

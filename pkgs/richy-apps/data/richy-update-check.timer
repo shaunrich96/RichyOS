@@ -1,0 +1,13 @@
+[Unit]
+Description=RichyOS: daily update check notification
+# not on the live USB (archiso boots with archisobasedir=...): everything written there lands in RAM
+ConditionKernelCommandLine=!archisobasedir
+
+[Timer]
+OnStartupSec=10min
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

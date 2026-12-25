@@ -1,9 +1,0 @@
-[Desktop Entry]
-Name=RichyOS Task Manager
-GenericName=Task Manager
-Comment=View system stats and manage processes
-Exec=richy-taskman
-Icon=utilities-system-monitor
-Type=Application
-Categories=System;Monitor;
-Keywords=task;manager;process;system;monitor;

@@ -1,0 +1,24 @@
+# Maintainer: RichyOS
+# The boot splash: a Plymouth theme with the logo and neon-blue particles. The artwork and idea come from the other RichyOS
+# repository (MIT); the script is rewritten in Plymouth's own language. Nothing is switched on by installing it: run
+# `sudo richy-plymouth-enable`. Builds from $startdir (not from src/, which makepkg -c wipes and git ignores).
+# The three PNGs are committed, drawn from the SVGs next to them (rsvg-convert -w 32 -h 32 particle, 400x120 logo, 300x50
+# tagline, with the Orbitron and JetBrains Mono fonts installed), so building the package needs no librsvg and no fonts.
+pkgname=richy-plymouth
+pkgver=1.0.0
+pkgrel=${RICHY_PKGREL:-1}   # build.sh sets it to the commit count, so every change is an update for pacman
+pkgdesc='RichyOS boot splash (Plymouth theme) and the command that turns it on'
+arch=(any)
+url='https://github.com/shaunrich96/RichyOS'
+license=(MIT)
+depends=(plymouth python)
+
+package() {
+  local theme="$pkgdir/usr/share/plymouth/themes/richyos"
+  install -Dm644 "$startdir/data/richyos.plymouth" "$theme/richyos.plymouth"
+  install -Dm644 "$startdir/data/scripts/richyos.script" "$theme/scripts/richyos.script"
+  install -Dm644 "$startdir/data/images/particle.png" "$theme/images/particle.png"
+  install -Dm644 "$startdir/data/images/richyos_logo.png" "$theme/images/richyos_logo.png"
+  install -Dm644 "$startdir/data/images/richyos_text.png" "$theme/images/richyos_text.png"
+  install -Dm755 "$startdir/bin/richy-plymouth-enable" "$pkgdir/usr/bin/richy-plymouth-enable"
+}

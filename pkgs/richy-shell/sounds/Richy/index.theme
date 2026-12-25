@@ -1,0 +1,9 @@
+[Sound Theme]
+Name=Richy
+Comment=RichyOS system sounds
+Inherits=ocean
+Directories=stereo
+Example=theme-demo
+
+[stereo]
+OutputProfile=stereo
