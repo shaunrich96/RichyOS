@@ -107,7 +107,7 @@ def run_first_login(tmp_path, before, first=False):
     """Run the script with stand-ins for KDE's tools; `before` is {(group, key): value}. Returns the settings afterwards."""
     bin_, store = tmp_path / "bin", tmp_path / "store"
     bin_.mkdir(), store.mkdir()
-    fake = {"kreadconfig6": 'cat "$STORE/$4@$6" 2>/dev/null || true', "kwriteconfig6": 'printf %s "$7" > "$STORE/$4@$6"',
+    fake = {"kreadconfig6": 'cat "$STORE/$4@$6" 2>/dev/null || true', "kwriteconfig6": 'printf %s "$7" > "$STORE/$4@$6"; echo "$4 $6 ${XDG_CONFIG_DIRS:-}" >> "$STORE.writes"',
             "qdbus6": "exit 0", "dbus-send": 'echo "$3 $4" >> "$STORE.signals"', "plasma-apply-lookandfeel": "exit 0", "plasma-apply-colorscheme": "exit 0",
             "plasma-apply-cursortheme": "exit 0", "plasma-apply-wallpaperimage": "exit 0"}
     for name, body in fake.items():
@@ -178,6 +178,7 @@ def test_whitesur_never_brings_its_own_icons_into_the_session(tmp_path, monkeypa
 [ "$1" = -a ] && cat "$XDG_DATA_HOME/plasma/look-and-feel/$2/contents/defaults" > "$STORE.laf"
 ''')
     run()
+    assert "Icons Theme /etc/xdg\n" in (tmp_path / "store.writes").read_text()   # else KDE skips it as "already the default"
     applied = (tmp_path / "store.laf").read_text()
     assert "Theme=Richy" in applied and "Theme=WhiteSur" not in applied
     assert "ColorScheme=WhiteSurDark" in applied and "name=WhiteSur-dark" in applied

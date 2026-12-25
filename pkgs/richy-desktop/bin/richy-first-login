@@ -20,7 +20,9 @@ set_font() {  # set_font <group> <key> <font>
 signal() { dbus-send --session --type=signal "$@" 2>/dev/null || true; }
 apply_look() {
   if ours "$(setting Icons Theme)" '^WhiteSur'; then
-    kwriteconfig6 --file kdeglobals --group Icons --key Theme Richy
+    # Plasma keeps the applied look as defaults of its own, and a value equal to a default is not written. Without those
+    # defaults it is, so that programs started outside Plasma see it too.
+    XDG_CONFIG_DIRS=/etc/xdg kwriteconfig6 --file kdeglobals --group Icons --key Theme Richy
   fi
   set_font General font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
   set_font General menuFont "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
