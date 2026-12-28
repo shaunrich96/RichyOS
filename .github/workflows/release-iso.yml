@@ -1,0 +1,83 @@
+# Puts one tested ISO on a public release page, for people without a GitHub account.
+# A release file must be under 2 GiB, so the ISO is cut into parts.
+name: Release the ISO
+
+on:
+  push:
+    branches: [claude/project-thread-j6hczf]
+    paths: [.github/workflows/release-iso.yml]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUN: "51694547343"      # the build whose ISO passed every boot test
+  COMMIT: 36ee573387647fd9522509d38ddb9af450c1af6d
+  TAG: iso-0.1.0-114
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: richyos-iso
+          path: out
+          run-id: ${{ env.RUN }}
+          github-token: ${{ github.token }}
+      - name: Check the ISO and cut it into parts
+        run: |
+          mkdir parts
+          (cd out && ls -l && sha256sum -c SHA256SUMS && mv ./*.iso RichyOS.iso && sha256sum RichyOS.iso > ../parts/SHA256SUMS)
+          split -b 1900M --numeric-suffixes=1 -a 3 out/RichyOS.iso parts/RichyOS.iso.
+          ls -l parts
+      - name: Publish the release
+        working-directory: parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          parts=(RichyOS.iso.0*)
+          windows=$(IFS=+; echo "${parts[*]}")
+          cat > ../notes.md <<NOTES
+          **Early test version.** It has been tested in a virtual machine, not yet on real computers. Installing it **erases the disk you choose**, so use a spare computer, or only try it from the USB stick.
+
+          ### Download
+          1. Download all ${#parts[@]} files whose names start with \`RichyOS.iso.\` below, into the same folder. You don't need a GitHub account.
+          2. Join them into one \`RichyOS.iso\`:
+             - **Windows:** open the folder, type \`cmd\` in the address bar, press Enter, and run
+               \`copy /b $windows RichyOS.iso\`
+             - **Mac or Linux:** in a terminal in that folder, run
+               \`cat RichyOS.iso.0* > RichyOS.iso\`
+          3. Write \`RichyOS.iso\` to a USB stick of 8 GB or more, for example with balenaEtcher. This erases the stick.
+          4. Turn off Secure Boot and start the computer from the stick. It opens straight to the desktop.
+
+          ### Install (optional, erases the disk)
+          1. In a terminal, run \`sudo archinstall\`. Choose the **Minimal** profile, the disk, a user with a password, and **NetworkManager** as the network. Leave it **without rebooting**.
+          2. Run \`sudo richy-finish-install /mnt\`, then reboot.
+
+          SHA-256 of the joined file: \`$(cut -d' ' -f1 SHA256SUMS)\`
+          NOTES
+          gh release create "$TAG" "${parts[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+            --title "RichyOS 0.1.0 (build 114) ISO" --notes-file ../notes.md --prerelease --latest=false
+      - name: Download it without signing in, join it and compare
+        run: |
+          rm out/RichyOS.iso
+          mkdir check
+          base="https://github.com/$GITHUB_REPOSITORY/releases"
+          curl -sSfL -o /dev/null -w 'page: %{http_code}\n' "$base/tag/$TAG"
+          for path in parts/RichyOS.iso.0*; do
+            name=$(basename "$path")
+            rm "$path"
+            curl -sSfL --retry 5 -w "$name: %{http_code}\n" -o "check/$name" "$base/download/$TAG/$name"
+          done
+          cat check/RichyOS.iso.0* > check/RichyOS.iso
+          curl -sSfL -o check/SHA256SUMS "$base/download/$TAG/SHA256SUMS"
+          cd check && sha256sum -c SHA256SUMS
